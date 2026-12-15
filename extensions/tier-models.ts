@@ -65,15 +65,22 @@ function filteredRuntime(ctx: ExtensionCommandContext) {
 	});
 }
 
-async function pickTarget(ctx: ExtensionCommandContext, tier: Tier, current: TierTarget | undefined): Promise<TierTarget | undefined> {
+async function pickModel(ctx: ExtensionCommandContext, current: TierTarget | undefined): Promise<{ provider: string; id: string } | undefined> {
 	const currentModel = current && ctx.modelRegistry.find(current.provider, current.model);
-	const chosen = await ctx.ui.custom<{ provider: string; id: string } | undefined>((tui, _theme, _kb, done) =>
+	return ctx.ui.custom<{ provider: string; id: string } | undefined>((tui, _theme, _kb, done) =>
 		new ModelSelectorComponent(
 			tui, currentModel as never, filteredRuntime(ctx) as never, [],
 			(model) => done(model as { provider: string; id: string }), () => done(undefined),
 		),
 	);
-	if (!chosen) return undefined;
+}
+
+async function pickThinking(
+	ctx: ExtensionCommandContext,
+	tier: Tier,
+	chosen: { provider: string; id: string },
+	current: TierTarget | undefined,
+): Promise<TierTarget | undefined> {
 	const chosenModel = ctx.modelRegistry.find(chosen.provider, chosen.id);
 	const supported = chosenModel ? (getSupportedThinkingLevels(chosenModel) as Level[]) : LEVELS;
 	const options = [
@@ -88,17 +95,25 @@ async function pickTarget(ctx: ExtensionCommandContext, tier: Tier, current: Tie
 
 let editing = false;
 
-/** Run one interactive edit, then return; a duplicate invocation must not stack another picker. */
+/** Interactive flow: Esc backs up one page; saving returns to the tier page, where Esc exits. */
 async function editTier(ctx: ExtensionCommandContext, config: TierConfig): Promise<void> {
 	if (editing) return;
 	editing = true;
 	try {
-		const options = TIERS.map((tier) => `${tier} → ${formatTarget(config[tier])}`);
-		const picked = await ctx.ui.select("Tier models — select a tier to change", options);
-		const tier = picked ? TIERS[options.indexOf(picked)] : undefined;
-		if (!tier) return;
-		const target = await pickTarget(ctx, tier, config[tier]);
-		if (target) saveTier(ctx, config, tier, target, " (thinking follows selection)");
+		while (true) {
+			const options = TIERS.map((tier) => `${tier} → ${formatTarget(config[tier])}`);
+			const picked = await ctx.ui.select("Tier models — select a tier to change", options);
+			const tier = picked ? TIERS[options.indexOf(picked)] : undefined;
+			if (!tier) return;
+			while (true) {
+				const chosen = await pickModel(ctx, config[tier]);
+				if (!chosen) break;
+				const target = await pickThinking(ctx, tier, chosen, config[tier]);
+				if (!target) continue;
+				saveTier(ctx, config, tier, target, " (thinking follows selection)");
+				break;
+			}
+		}
 	} finally {
 		editing = false;
 	}

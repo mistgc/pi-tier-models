@@ -7,6 +7,7 @@ import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-c
 
 const selectorState = vi.hoisted(() => ({
 	next: undefined as { provider: string; id: string } | undefined,
+	queue: [] as ({ provider: string; id: string } | undefined)[],
 	runtimes: [] as { getAvailableSnapshot: () => { provider: string }[] }[],
 }));
 
@@ -23,7 +24,7 @@ vi.mock("@earendil-works/pi-coding-agent", () => {
 			_onCancel: () => void,
 		) {
 			selectorState.runtimes.push(runtime);
-			onSelect(selectorState.next);
+			onSelect(selectorState.queue.length ? selectorState.queue.shift() : selectorState.next);
 		}
 	}
 	return { ModelSelectorComponent };
@@ -67,6 +68,7 @@ beforeEach(() => {
 	process.env.HOME = homeDir;
 	process.env.USERPROFILE = homeDir;
 	selectorState.next = undefined;
+	selectorState.queue = [];
 	selectorState.runtimes = [];
 	vi.resetModules();
 });
@@ -429,10 +431,14 @@ describe("tier command", () => {
 		});
 	});
 
-	it("runs the interactive editor once and exits after saving", async () => {
+	it("saves once after choosing tier, model, and thinking level, then returns to the tier page", async () => {
 		const chosen = makeModel("openai-codex", "gpt-6.3-astra");
 		const registry = createRegistry([chosen]);
-		const { ui, selects, notifications } = createUi(["maximus → (not set)", "high"]);
+		const { ui, selects, notifications } = createUi([
+			"maximus → (not set)",
+			"high",
+			undefined,
+		]);
 		selectorState.next = { provider: chosen.provider, id: chosen.id };
 		const ctx = createContext(registry, ui, true);
 		const { command } = await loadExtension();
@@ -442,6 +448,7 @@ describe("tier command", () => {
 		expect(selects.map((select) => select.title)).toEqual([
 			"Tier models — select a tier to change",
 			"Thinking level for tier/maximus (openai-codex/gpt-6.3-astra)",
+			"Tier models — select a tier to change",
 		]);
 		expect(ui.custom).toHaveBeenCalledTimes(1);
 		expect(notifications).toHaveLength(1);
@@ -450,29 +457,76 @@ describe("tier command", () => {
 		});
 	});
 
-	it("does not re-open the tier picker after cancelling any step", async () => {
+	it("re-opens the tier page when Esc is pressed on the model page", async () => {
 		const chosen = makeModel("openai-codex", "gpt-6.3-astra");
 		const registry = createRegistry([chosen]);
+		const { ui, selects, notifications } = createUi([
+			"maximus → (not set)",
+			"minimus → (not set)",
+			"high",
+			undefined,
+		]);
+		selectorState.queue = [undefined, { provider: chosen.provider, id: chosen.id }];
+		const ctx = createContext(registry, ui, true);
 		const { command } = await loadExtension();
 
-		const tierCancel = createUi([undefined]);
-		await command.handler("", createContext(registry, tierCancel.ui, true));
-		expect(tierCancel.selects).toHaveLength(1);
-		expect(tierCancel.ui.custom).not.toHaveBeenCalled();
+		await command.handler("", ctx);
 
-		selectorState.next = undefined;
-		const modelCancel = createUi(["maximus → (not set)"]);
-		await command.handler("", createContext(registry, modelCancel.ui, true));
-		expect(modelCancel.selects).toHaveLength(1);
-		expect(modelCancel.ui.custom).toHaveBeenCalledTimes(1);
+		expect(selects.map((select) => select.title)).toEqual([
+			"Tier models — select a tier to change",
+			"Tier models — select a tier to change",
+			"Thinking level for tier/minimus (openai-codex/gpt-6.3-astra)",
+			"Tier models — select a tier to change",
+		]);
+		expect(ui.custom).toHaveBeenCalledTimes(2);
+		expect(notifications).toHaveLength(1);
+		expect(readTierConfig()).toEqual({
+			minimus: { provider: "openai-codex", model: "gpt-6.3-astra", thinkingLevel: "high" },
+		});
+	});
 
+	it("re-opens the model page when Esc is pressed on the thinking page", async () => {
+		const chosen = makeModel("openai-codex", "gpt-6.3-astra");
+		const registry = createRegistry([chosen]);
+		const { ui, selects, notifications } = createUi([
+			"maximus → (not set)",
+			undefined,
+			"high",
+			undefined,
+		]);
 		selectorState.next = { provider: chosen.provider, id: chosen.id };
-		const levelCancel = createUi(["maximus → (not set)", undefined]);
-		await command.handler("", createContext(registry, levelCancel.ui, true));
-		expect(levelCancel.selects).toHaveLength(2);
-		expect(levelCancel.ui.custom).toHaveBeenCalledTimes(1);
-		expect(levelCancel.notifications).toHaveLength(0);
-		expect(readTierConfig()).toEqual({});
+		const ctx = createContext(registry, ui, true);
+		const { command } = await loadExtension();
+
+		await command.handler("", ctx);
+
+		expect(selects.map((select) => select.title)).toEqual([
+			"Tier models — select a tier to change",
+			"Thinking level for tier/maximus (openai-codex/gpt-6.3-astra)",
+			"Thinking level for tier/maximus (openai-codex/gpt-6.3-astra)",
+			"Tier models — select a tier to change",
+		]);
+		expect(ui.custom).toHaveBeenCalledTimes(2);
+		expect(notifications).toHaveLength(1);
+		expect(readTierConfig()).toEqual({
+			maximus: { provider: "openai-codex", model: "gpt-6.3-astra", thinkingLevel: "high" },
+		});
+	});
+
+	it("ends the flow without saving when Esc is pressed on the tier page", async () => {
+		const registry = createRegistry([]);
+		const { ui, selects, notifications } = createUi([undefined]);
+		const ctx = createContext(registry, ui, true);
+		const { command } = await loadExtension({
+			withConfig: { medius: { provider: "p", model: "m" } },
+		});
+
+		await command.handler("", ctx);
+
+		expect(selects).toHaveLength(1);
+		expect(ui.custom).not.toHaveBeenCalled();
+		expect(notifications).toHaveLength(0);
+		expect(readTierConfig()).toEqual({ medius: { provider: "p", model: "m" } });
 	});
 
 	it("ignores a duplicate invocation while the interactive editor is open", async () => {
@@ -509,6 +563,7 @@ describe("tier command", () => {
 		expect(selects).toEqual([
 			"Tier models — select a tier to change",
 			"Thinking level for tier/maximus (openai-codex/gpt-6.3-astra)",
+			"Tier models — select a tier to change",
 		]);
 		expect(ui.custom).toHaveBeenCalledTimes(1);
 	});

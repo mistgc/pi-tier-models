@@ -2,11 +2,13 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.3.1] - 2026-12-15
+## [0.3.2] - 2026-12-15
 
 ### Fixed
 
-- `/tier`'s interactive flow runs once: after saving or cancelling, it returns to the normal chat screen instead of re-opening the tier picker. Added regression tests for completing and cancelling each step.
+- `/tier` interactive navigation now steps back on cancel: Esc on the model page returns to the tier page, Esc on the thinking page returns to the model page, and saving returns to the tier page. Esc on the tier page closes the flow. Added regression tests for the full flow and each cancel path.
+
+## [0.3.1] - 2026-12-15
 
 ## [0.3.0] - 2026-12-15
 
