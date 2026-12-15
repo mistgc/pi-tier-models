@@ -155,24 +155,45 @@ function createContext(
 	registry: ReturnType<typeof createRegistry>,
 	ui: ReturnType<typeof createUi>["ui"],
 	hasUI = true,
+	model?: TestModel,
 ): ExtensionCommandContext {
-	return { hasUI, ui, modelRegistry: registry } as unknown as ExtensionCommandContext;
+	return { hasUI, ui, modelRegistry: registry, ...(model ? { model } : {}) } as unknown as ExtensionCommandContext;
 }
 
 async function loadExtension(options: { withConfig?: unknown } = {}) {
 	if (options.withConfig !== undefined) writeTierConfig(options.withConfig);
 	const mod = await import("../extensions/tier-models.js");
 	const virtualModels: VirtualModel[] = [];
+	const tiers = new Map<string, VirtualModel>();
 	const commands = new Map<string, TierCommand>();
+	const handlers = new Map<string, ((event: Record<string, unknown>, ctx: ExtensionCommandContext) => unknown)[]>();
+	let thinkingLevel = "medium";
+	const setThinkingLevel = vi.fn((level: string) => {
+		thinkingLevel = level;
+	});
 	const pi = {
-		registerVirtualModel: (definition: VirtualModel) => virtualModels.push(definition),
+		registerVirtualModel: (definition: VirtualModel) => {
+			const index = virtualModels.findIndex((m) => m.provider === definition.provider && m.id === definition.id);
+			if (index >= 0) virtualModels[index] = definition;
+			else virtualModels.push(definition);
+			tiers.set(definition.id, definition);
+		},
 		registerCommand: (name: string, command: TierCommand) => commands.set(name, command),
+		on: (event: string, handler: (event: Record<string, unknown>, ctx: ExtensionCommandContext) => unknown) => {
+			const list = handlers.get(event) ?? [];
+			list.push(handler);
+			handlers.set(event, list);
+		},
+		getThinkingLevel: () => thinkingLevel,
+		setThinkingLevel,
 	};
 	mod.default(pi as unknown as ExtensionAPI);
 	const command = commands.get("tier");
 	if (!command) throw new Error("tier command was not registered");
-	const tiers = new Map(virtualModels.map((model) => [model.id, model]));
-	return { virtualModels, command, tiers };
+	const emit = async (event: string, payload: Record<string, unknown>, ctx: ExtensionCommandContext) => {
+		for (const handler of handlers.get(event) ?? []) await handler(payload, ctx);
+	};
+	return { virtualModels, command, tiers, emit, setThinkingLevel, getThinkingLevel: () => thinkingLevel };
 }
 
 function routeRequest(thinkingLevel: string) {
@@ -217,7 +238,7 @@ describe("tier-models registration", () => {
 });
 
 describe("tier routing", () => {
-	it("routes to the configured physical model and thinking level", async () => {
+	it("routes to the configured physical model using the request thinking level", async () => {
 		const maximus = makeModel("openai-codex", "gpt-6.3-astra");
 		const medius = makeModel("opencode-go", "glm-5.4");
 		const registry = createRegistry([maximus, medius]);
@@ -231,11 +252,11 @@ describe("tier routing", () => {
 
 		const maximusRoute = await tiers.get("maximus")!.route(routeRequest("low"), ctx);
 		expect(maximusRoute.model).toBe(maximus);
-		expect(maximusRoute.thinkingLevel).toBe("high");
+		expect(maximusRoute.thinkingLevel).toBe("low");
 
-		const mediusRoute = await tiers.get("medius")!.route(routeRequest("low"), ctx);
+		const mediusRoute = await tiers.get("medius")!.route(routeRequest("xhigh"), ctx);
 		expect(mediusRoute.model).toBe(medius);
-		expect(mediusRoute.thinkingLevel).toBe("low");
+		expect(mediusRoute.thinkingLevel).toBe("xhigh");
 	});
 
 	it("writes {} on a fresh HOME and routes no tier until configured", async () => {
@@ -605,3 +626,149 @@ describe("tier command", () => {
 		expect(ui.custom).toHaveBeenCalledTimes(1);
 	});
 });
+
+describe("session thinking level", () => {
+	it("routes with the request thinking level instead of a fixed config thinkingLevel", async () => {
+		const model = makeModel("openai-codex", "gpt-6.3-astra");
+		const registry = createRegistry([model]);
+		const ctx = createContext(registry, createUi().ui, false);
+		const { tiers } = await loadExtension({
+			withConfig: {
+				maximus: { provider: "openai-codex", model: "gpt-6.3-astra", thinkingLevel: "high" },
+			},
+		});
+
+		const route = await tiers.get("maximus")!.route(routeRequest("minimal"), ctx);
+		expect(route.thinkingLevel).toBe("minimal");
+		expect(readTierConfig()).toEqual({
+			maximus: { provider: "openai-codex", model: "gpt-6.3-astra", thinkingLevel: "high" },
+		});
+	});
+
+	it("applies a configured tier default when the tier model is selected", async () => {
+		const physical = makeModel("openai-codex", "gpt-6.3-astra");
+		const tierModel = makeModel("tier", "maximus", { api: "pi-virtual" });
+		const registry = createRegistry([physical]);
+		const ctx = createContext(registry, createUi().ui, true, tierModel);
+		const { emit, setThinkingLevel } = await loadExtension({
+			withConfig: {
+				maximus: { provider: "openai-codex", model: "gpt-6.3-astra", thinkingLevel: "high" },
+			},
+		});
+
+		await emit(
+			"model_select",
+			{ type: "model_select", model: tierModel, previousModel: physical, source: "set" },
+			ctx,
+		);
+
+		expect(setThinkingLevel).toHaveBeenCalledTimes(1);
+		expect(setThinkingLevel).toHaveBeenCalledWith("high");
+	});
+
+	it("leaves the session thinking level unchanged when the tier follows selection level", async () => {
+		const physical = makeModel("openai-codex", "gpt-6.3-astra");
+		const tierModel = makeModel("tier", "medius", { api: "pi-virtual" });
+		const registry = createRegistry([physical]);
+		const ctx = createContext(registry, createUi().ui, true, tierModel);
+		const { emit, setThinkingLevel, getThinkingLevel } = await loadExtension({
+			withConfig: { medius: { provider: "openai-codex", model: "gpt-6.3-astra" } },
+		});
+
+		await emit(
+			"model_select",
+			{ type: "model_select", model: tierModel, previousModel: physical, source: "set" },
+			ctx,
+		);
+
+		expect(setThinkingLevel).not.toHaveBeenCalled();
+		expect(getThinkingLevel()).toBe("medium");
+	});
+
+	it("keeps a /thinking change session-only without rewriting tier-models.json", async () => {
+		const physical = makeModel("openai-codex", "gpt-6.3-astra");
+		const tierModel = makeModel("tier", "maximus", { api: "pi-virtual" });
+		const registry = createRegistry([physical]);
+		const ctx = createContext(registry, createUi().ui, true, tierModel);
+		const { emit, setThinkingLevel, tiers } = await loadExtension({
+			withConfig: {
+				maximus: { provider: "openai-codex", model: "gpt-6.3-astra", thinkingLevel: "high" },
+			},
+		});
+		await emit(
+			"model_select",
+			{ type: "model_select", model: tierModel, previousModel: undefined, source: "set" },
+			ctx,
+		);
+		const before = readFileSync(configPath(), "utf8");
+
+		// Built-in /thinking changes the session level only.
+		setThinkingLevel("low");
+		await emit(
+			"thinking_level_select",
+			{ type: "thinking_level_select", level: "low", previousLevel: "high" },
+			ctx,
+		);
+
+		expect(readFileSync(configPath(), "utf8")).toBe(before);
+		expect(readTierConfig()).toEqual({
+			maximus: { provider: "openai-codex", model: "gpt-6.3-astra", thinkingLevel: "high" },
+		});
+		const route = await tiers.get("maximus")!.route(routeRequest("low"), ctx);
+		expect(route.thinkingLevel).toBe("low");
+	});
+
+	it("applies the configured level on startup/new but not on resume/fork/reload", async () => {
+		const physical = makeModel("openai-codex", "gpt-6.3-astra");
+		const tierModel = makeModel("tier", "maximus", { api: "pi-virtual" });
+		const registry = createRegistry([physical]);
+		const ctx = createContext(registry, createUi().ui, true, tierModel);
+		const { emit, setThinkingLevel } = await loadExtension({
+			withConfig: {
+				maximus: { provider: "openai-codex", model: "gpt-6.3-astra", thinkingLevel: "high" },
+			},
+		});
+
+		for (const reason of ["resume", "fork", "reload"]) {
+			await emit("session_start", { type: "session_start", reason }, ctx);
+		}
+		expect(setThinkingLevel).not.toHaveBeenCalled();
+
+		for (const reason of ["startup", "new"]) {
+			await emit("session_start", { type: "session_start", reason }, ctx);
+		}
+		expect(setThinkingLevel).toHaveBeenCalledTimes(2);
+		expect(setThinkingLevel).toHaveBeenNthCalledWith(1, "high");
+		expect(setThinkingLevel).toHaveBeenNthCalledWith(2, "high");
+	});
+
+	it("reflects physical model thinking-level support on session_start and /tier saves", async () => {
+		const limited = makeModel("openai-codex", "gpt-6.3-astra", {
+			reasoning: true,
+			thinkingLevelMap: { xhigh: null, max: "max" },
+		});
+		const plain = makeModel("opencode-go", "plain-model", { reasoning: false });
+		const registry = createRegistry([limited, plain]);
+		const { ui } = createUi();
+		const ctx = createContext(registry, ui, false);
+		const { command, emit, tiers, virtualModels } = await loadExtension({
+			withConfig: {
+				maximus: { provider: "openai-codex", model: "gpt-6.3-astra", thinkingLevel: "high" },
+				medius: { provider: "ghost", model: "missing" },
+			},
+		});
+		expect(virtualModels.every((model) => model.thinkingLevels?.join(",") === [...LEVELS].join(","))).toBe(true);
+
+		await emit("session_start", { type: "session_start", reason: "startup" }, ctx);
+
+		const expectedLevels = getSupportedThinkingLevels(limited as unknown as Model<Api>);
+		expect(expectedLevels).toEqual(["off", "minimal", "low", "medium", "high", "max"]);
+		expect(tiers.get("maximus")!.thinkingLevels).toEqual(expectedLevels);
+		expect(tiers.get("medius")!.thinkingLevels).toEqual([...LEVELS]);
+		expect(tiers.get("minimus")!.thinkingLevels).toEqual([...LEVELS]);
+
+		await command.handler("maximus opencode-go/plain-model", ctx);
+		expect(tiers.get("maximus")!.thinkingLevels).toEqual(["off"]);
+	});
+});
+

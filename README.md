@@ -87,13 +87,15 @@ Valid tiers are `maximus`, `medius`, and `minimus`; any other name (including th
 
 Only the canonical keys `maximus`, `medius`, and `minimus` are read. Missing keys are treated as unconfigured, and keys using the removed legacy names `big`, `middle`, and `small` are ignored.
 
-`provider` and `model` must identify a physical model available in Pi. If `thinkingLevel` is set, requests use it; otherwise the tier follows the thinking level selected for the session.
+`provider` and `model` must identify a physical model available in Pi. If `thinkingLevel` is set, it is the default thinking level for that tier when you select the tier model or start a fresh session; otherwise the tier follows the session's thinking level.
 
 ## Thinking-level behavior
 
-- Each virtual tier advertises all Pi thinking levels, so it remains selectable while you change models.
+- Tier models behave like normal models in the input UI. Use Pi's built-in `/thinking`, `Ctrl+S`, or `pi.setThinkingLevel()` to adjust the thinking level for the current session; this never modifies `tier-models.json`.
+- Every request is routed with the session's selected thinking level (`request.thinkingLevel`), and Pi clamps it to what the physical model supports. A `thinkingLevel` in `tier-models.json` is a per-tier default, not a fixed override.
+- Selecting a `tier/*` model applies its configured default thinking level when one is set; a tier without `thinkingLevel` leaves the session level unchanged. On a fresh session (`startup` or `new`) the default is also applied if the active model is a tier model. Resuming or forking a session keeps the thinking level recorded in that session, so per-session overrides survive.
+- Each virtual tier advertises the thinking levels supported by its configured physical model (all levels when unconfigured or unavailable), refreshed on session start and whenever `/tier` saves a mapping, so `/thinking` only offers levels the real model supports.
 - When you configure a tier interactively, the offered levels come from `getSupportedThinkingLevels()` for the chosen physical model. Direct `/tier` configuration rejects a level that the known model does not support.
-- A tier with `thinkingLevel` sends that level on every request. A tier without it forwards the session's selected thinking level (`request.thinkingLevel`).
 
 ## Errors you may see
 

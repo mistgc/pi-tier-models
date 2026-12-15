@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-15
+
+### Changed
+
+- Tier models now behave like normal models in the input UI: the session's thinking level (built-in `/thinking`, `Ctrl+S`, or `pi.setThinkingLevel()`) is forwarded on every request and clamped by Pi to the physical model, without rewriting `tier-models.json`.
+- A configured `thinkingLevel` is now a per-tier default applied when selecting a `tier/*` model or starting a fresh session (`startup`/`new`). Resumed and forked sessions keep their recorded thinking level.
+- Virtual tier models advertise the configured physical model's supported thinking levels (falling back to all levels when unconfigured or unavailable) and refresh when `/tier` saves a mapping.
+
 ## [0.3.3] - 2026-12-15
 
 ### Fixed
