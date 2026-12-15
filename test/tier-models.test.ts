@@ -428,4 +428,88 @@ describe("tier command", () => {
 			minimus: { provider: "opencode-go", model: "plain-model" },
 		});
 	});
+
+	it("runs the interactive editor once and exits after saving", async () => {
+		const chosen = makeModel("openai-codex", "gpt-6.3-astra");
+		const registry = createRegistry([chosen]);
+		const { ui, selects, notifications } = createUi(["maximus → (not set)", "high"]);
+		selectorState.next = { provider: chosen.provider, id: chosen.id };
+		const ctx = createContext(registry, ui, true);
+		const { command } = await loadExtension();
+
+		await command.handler("", ctx);
+
+		expect(selects.map((select) => select.title)).toEqual([
+			"Tier models — select a tier to change",
+			"Thinking level for tier/maximus (openai-codex/gpt-6.3-astra)",
+		]);
+		expect(ui.custom).toHaveBeenCalledTimes(1);
+		expect(notifications).toHaveLength(1);
+		expect(readTierConfig()).toEqual({
+			maximus: { provider: "openai-codex", model: "gpt-6.3-astra", thinkingLevel: "high" },
+		});
+	});
+
+	it("does not re-open the tier picker after cancelling any step", async () => {
+		const chosen = makeModel("openai-codex", "gpt-6.3-astra");
+		const registry = createRegistry([chosen]);
+		const { command } = await loadExtension();
+
+		const tierCancel = createUi([undefined]);
+		await command.handler("", createContext(registry, tierCancel.ui, true));
+		expect(tierCancel.selects).toHaveLength(1);
+		expect(tierCancel.ui.custom).not.toHaveBeenCalled();
+
+		selectorState.next = undefined;
+		const modelCancel = createUi(["maximus → (not set)"]);
+		await command.handler("", createContext(registry, modelCancel.ui, true));
+		expect(modelCancel.selects).toHaveLength(1);
+		expect(modelCancel.ui.custom).toHaveBeenCalledTimes(1);
+
+		selectorState.next = { provider: chosen.provider, id: chosen.id };
+		const levelCancel = createUi(["maximus → (not set)", undefined]);
+		await command.handler("", createContext(registry, levelCancel.ui, true));
+		expect(levelCancel.selects).toHaveLength(2);
+		expect(levelCancel.ui.custom).toHaveBeenCalledTimes(1);
+		expect(levelCancel.notifications).toHaveLength(0);
+		expect(readTierConfig()).toEqual({});
+	});
+
+	it("ignores a duplicate invocation while the interactive editor is open", async () => {
+		const chosen = makeModel("openai-codex", "gpt-6.3-astra");
+		const registry = createRegistry([chosen]);
+		const selects: string[] = [];
+		const answers = ["high"];
+		let releaseTier: (value: string | undefined) => void = () => {};
+		const tierSelection = new Promise<string | undefined>((resolve) => {
+			releaseTier = resolve;
+		});
+		const ui = {
+			select: vi.fn(async (title: string) => {
+				selects.push(title);
+				return selects.length === 1 ? tierSelection : answers.shift();
+			}),
+			custom: vi.fn(async (factory: (...args: unknown[]) => unknown) => {
+				return await new Promise((resolve) => {
+					const done = (value: unknown) => resolve(value);
+					factory({}, undefined, undefined, done);
+				});
+			}),
+			notify: vi.fn(),
+		};
+		selectorState.next = { provider: chosen.provider, id: chosen.id };
+		const ctx = createContext(registry, ui, true);
+		const { command } = await loadExtension();
+
+		const first = command.handler("", ctx);
+		const duplicate = command.handler("", ctx);
+		releaseTier("maximus → (not set)");
+		await Promise.all([first, duplicate]);
+
+		expect(selects).toEqual([
+			"Tier models — select a tier to change",
+			"Thinking level for tier/maximus (openai-codex/gpt-6.3-astra)",
+		]);
+		expect(ui.custom).toHaveBeenCalledTimes(1);
+	});
 });

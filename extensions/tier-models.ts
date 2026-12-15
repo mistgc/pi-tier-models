@@ -86,6 +86,24 @@ async function pickTarget(ctx: ExtensionCommandContext, tier: Tier, current: Tie
 	return { provider: chosen.provider, model: chosen.id, ...(index > 0 ? { thinkingLevel: supported[index - 1] } : {}) };
 }
 
+let editing = false;
+
+/** Run one interactive edit, then return; a duplicate invocation must not stack another picker. */
+async function editTier(ctx: ExtensionCommandContext, config: TierConfig): Promise<void> {
+	if (editing) return;
+	editing = true;
+	try {
+		const options = TIERS.map((tier) => `${tier} → ${formatTarget(config[tier])}`);
+		const picked = await ctx.ui.select("Tier models — select a tier to change", options);
+		const tier = picked ? TIERS[options.indexOf(picked)] : undefined;
+		if (!tier) return;
+		const target = await pickTarget(ctx, tier, config[tier]);
+		if (target) saveTier(ctx, config, tier, target, " (thinking follows selection)");
+	} finally {
+		editing = false;
+	}
+}
+
 export default function (pi: ExtensionAPI) {
 	if (!existsSync(CONFIG_PATH)) writeConfig({});
 
@@ -114,13 +132,7 @@ export default function (pi: ExtensionAPI) {
 			if (!tierArg) {
 				const lines = TIERS.map((t) => `  ${t}: ${formatTarget(config[t])}`);
 				if (!ctx.hasUI) return ctx.ui.notify(`Tier models (${CONFIG_PATH})\n${lines.join("\n")}`, "info");
-				const options = TIERS.map((t) => `${t} → ${formatTarget(config[t])}`);
-				const picked = await ctx.ui.select("Tier models — select a tier to change", options);
-				const tier = picked ? TIERS[options.indexOf(picked)] : undefined;
-				if (!tier) return;
-				const target = await pickTarget(ctx, tier, config[tier]);
-				if (target) saveTier(ctx, config, tier, target, " (thinking follows selection)");
-				return;
+				return editTier(ctx, config);
 			}
 			if (tierArg === "reset") {
 				writeConfig({});
