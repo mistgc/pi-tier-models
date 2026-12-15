@@ -12,8 +12,6 @@ import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 const PROVIDER = "tier";
 const TIERS = ["maximus", "medius", "minimus"] as const;
 type Tier = (typeof TIERS)[number];
-const LEGACY: Record<string, Tier> = { big: "maximus", middle: "medius", small: "minimus" };
-const LEGACY_KEYS: Record<Tier, string> = { maximus: "big", medius: "middle", minimus: "small" };
 const LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 type Level = (typeof LEVELS)[number];
 
@@ -22,18 +20,13 @@ type TierConfig = Partial<Record<Tier, TierTarget>>;
 
 const CONFIG_DIR = join(homedir(), ".pi", "agent");
 const CONFIG_PATH = join(CONFIG_DIR, "tier-models.json");
-/** Written on first load; all tiers start unset. */
-const EMPTY_CONFIG: TierConfig = {};
 
 function readConfig(): TierConfig {
 	try {
-		const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf8")) as Record<string, TierTarget | undefined>;
-		const config: TierConfig = {};
-		for (const tier of TIERS) {
-			const target = raw[tier] ?? raw[LEGACY_KEYS[tier]];
-			if (target) config[tier] = target;
-		}
-		return config;
+		const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf8")) as TierConfig;
+		return Object.fromEntries(
+			TIERS.filter((tier) => raw[tier]).map((tier) => [tier, raw[tier]]),
+		) as TierConfig;
 	} catch {
 		return {};
 	}
@@ -45,18 +38,17 @@ function writeConfig(config: TierConfig): void {
 }
 
 const isTier = (value: string): value is Tier => (TIERS as readonly string[]).includes(value);
-const resolveTier = (value: string): Tier | undefined => (isTier(value) ? value : LEGACY[value]);
 const isLevel = (value: string): value is Level => (LEVELS as readonly string[]).includes(value);
 
 function formatTarget(target: TierTarget | undefined): string {
 	if (!target) return "(not set)";
-	return `${target.provider}/${target.model}${target.thinkingLevel ? ":" + target.thinkingLevel : ""}`;
+	return `${target.provider}/${target.model}${target.thinkingLevel ? `:${target.thinkingLevel}` : ""}`;
 }
 
-function saveTier(ctx: ExtensionCommandContext, config: TierConfig, tier: Tier, target: TierTarget, noLevelSuffix = ""): void {
+function saveTier(ctx: ExtensionCommandContext, config: TierConfig, tier: Tier, target: TierTarget, suffix = ""): void {
 	writeConfig({ ...config, [tier]: target });
-	const suffix = target.thinkingLevel ? ":" + target.thinkingLevel : noLevelSuffix;
-	ctx.ui.notify(`tier/${tier} → ${target.provider}/${target.model}${suffix} (saved to ${CONFIG_PATH})`, "info");
+	const level = target.thinkingLevel ? `:${target.thinkingLevel}` : suffix;
+	ctx.ui.notify(`tier/${tier} → ${target.provider}/${target.model}${level} (saved to ${CONFIG_PATH})`, "info");
 }
 
 /** pi's own model picker runtime, with virtual tier models filtered out. */
@@ -64,11 +56,10 @@ function filteredRuntime(ctx: ExtensionCommandContext) {
 	const base = (ctx.modelRegistry as unknown as { runtime: Record<string, unknown> }).runtime;
 	return new Proxy(base, {
 		get(obj, prop) {
-			if (prop === "getAvailableSnapshot") {
-				const snapshot = obj.getAvailableSnapshot as () => { provider: string }[];
-				return () => snapshot().filter((m) => m.provider !== PROVIDER);
-			}
-			const value = obj[prop as string];
+			const value =
+				prop === "getAvailableSnapshot"
+					? () => (obj.getAvailableSnapshot as () => { provider: string }[])().filter((m) => m.provider !== PROVIDER)
+					: obj[prop as string];
 			return typeof value === "function" ? value.bind(obj) : value;
 		},
 	});
@@ -92,12 +83,11 @@ async function pickTarget(ctx: ExtensionCommandContext, tier: Tier, current: Tie
 	const picked = await ctx.ui.select(`Thinking level for tier/${tier} (${chosen.provider}/${chosen.id})`, options);
 	if (!picked) return undefined;
 	const index = options.indexOf(picked);
-	const level = index > 0 ? supported[index - 1] : undefined;
-	return { provider: chosen.provider, model: chosen.id, ...(level ? { thinkingLevel: level } : {}) };
+	return { provider: chosen.provider, model: chosen.id, ...(index > 0 ? { thinkingLevel: supported[index - 1] } : {}) };
 }
 
 export default function (pi: ExtensionAPI) {
-	if (!existsSync(CONFIG_PATH)) writeConfig(EMPTY_CONFIG);
+	if (!existsSync(CONFIG_PATH)) writeConfig({});
 
 	for (const tier of TIERS) {
 		pi.registerVirtualModel({
@@ -109,12 +99,8 @@ export default function (pi: ExtensionAPI) {
 				const target = readConfig()[tier];
 				if (!target) throw new Error(`tier/${tier} is not configured. Run: /tier ${tier} <provider>/<model>[:<thinkingLevel>]`);
 				const model = ctx.modelRegistry.find(target.provider, target.model);
-				if (!model || model.api === "pi-virtual") {
-					throw new Error(`tier/${tier} points at ${target.provider}/${target.model}, which is not an available physical model. Run: /tier ${tier} <provider>/<model>`);
-				}
-				if (!ctx.modelRegistry.hasConfiguredAuth(model)) {
-					throw new Error(`tier/${tier} points at ${model.provider}/${model.id}, but that provider has no credentials. Run /login, or: /tier ${tier} <provider>/<model>`);
-				}
+				if (!model || model.api === "pi-virtual") throw new Error(`tier/${tier} points at ${target.provider}/${target.model}, which is not an available physical model. Run: /tier ${tier} <provider>/<model>`);
+				if (!ctx.modelRegistry.hasConfiguredAuth(model)) throw new Error(`tier/${tier} points at ${model.provider}/${model.id}, but that provider has no credentials. Run /login, or: /tier ${tier} <provider>/<model>`);
 				return { model, thinkingLevel: target.thinkingLevel ?? request.thinkingLevel };
 			},
 		});
@@ -137,24 +123,19 @@ export default function (pi: ExtensionAPI) {
 				return;
 			}
 			if (tierArg === "reset") {
-				writeConfig(EMPTY_CONFIG);
+				writeConfig({});
 				return ctx.ui.notify("Tier models reset; all tiers are unset.", "info");
 			}
-			const tier = resolveTier(tierArg);
-			if (!tier) return ctx.ui.notify(`Unknown tier "${tierArg}". Use one of: ${TIERS.join(", ")}`, "warning");
+			if (!isTier(tierArg)) return ctx.ui.notify(`Unknown tier "${tierArg}". Use one of: ${TIERS.join(", ")}`, "warning");
 			if (!spec) return ctx.ui.notify(`Usage: /tier ${tierArg} <provider>/<model>[:<thinkingLevel>]`, "info");
 			const match = /^([^/:]+)\/([^:]+)(?::([a-z]+))?$/.exec(spec);
 			if (!match) return ctx.ui.notify(`Expected <provider>/<model>[:<thinkingLevel>], got "${spec}"`, "warning");
 			const [, provider, model, level] = match;
 			if (level && !isLevel(level)) return ctx.ui.notify(`Invalid thinking level "${level}". Use one of: ${LEVELS.join(", ")}`, "warning");
-			if (level) {
-				const specModel = ctx.modelRegistry.find(provider, model);
-				const supported = specModel ? (getSupportedThinkingLevels(specModel) as Level[]) : undefined;
-				if (supported && !supported.includes(level as Level)) {
-					return ctx.ui.notify(`${provider}/${model} supports thinking levels: ${supported.join(", ")} (got "${level}")`, "warning");
-				}
-			}
-			saveTier(ctx, config, tier, { provider, model, ...(level ? { thinkingLevel: level as Level } : {}) });
+			const specModel = level && ctx.modelRegistry.find(provider, model);
+			const supported = specModel ? (getSupportedThinkingLevels(specModel) as Level[]) : undefined;
+			if (level && supported && !supported.includes(level as Level)) return ctx.ui.notify(`${provider}/${model} supports thinking levels: ${supported.join(", ")} (got "${level}")`, "warning");
+			saveTier(ctx, config, tierArg, { provider, model, ...(level ? { thinkingLevel: level as Level } : {}) });
 		},
 	});
 }

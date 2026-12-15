@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-15
+
+### Changed
+
+- **Breaking:** removed all compatibility with the legacy `big`, `middle`, and `small` names. Config keys, `/tier` arguments, picker entries, and error messages accept only `maximus`, `medius`, and `minimus`; legacy config keys are ignored and legacy `/tier` arguments fail with the normal invalid-tier message.
+- Simplified the extension by removing the legacy compatibility layer. Fresh installs still write an empty `{}` config with no shipped or prefilled default models, so each tier remains unconfigured until the user sets it with `/tier`.
+
 ## [0.2.0] - 2026-12-15
 
 ### Changed

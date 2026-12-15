@@ -49,7 +49,7 @@ The package has no runtime dependencies beyond the Pi packages that Pi itself pr
 
 3. Select `tier/maximus`, `tier/medius`, or `tier/minimus` in Pi's model picker (or with `pi --model tier/maximus`).
 
-On first load the extension writes an empty `{}` config to `~/.pi/agent/tier-models.json`. No personal model defaults are shipped, so nothing routes until you configure it.
+On first load the extension writes an empty `{}` config to `~/.pi/agent/tier-models.json`. No model defaults are shipped or preconfigured, so nothing routes until you set up each tier yourself.
 
 ## `/tier` usage
 
@@ -60,7 +60,7 @@ On first load the extension writes an empty `{}` config to `~/.pi/agent/tier-mod
 - `/tier <tier> <provider>/<model>[:<thinkingLevel>]` — set a tier directly. `thinkingLevel` is optional and validated against the model's supported levels when the model is known.
 - `/tier reset` — clear all tiers back to `{}`.
 
-Valid tiers are `maximus`, `medius`, and `minimus`. The legacy names `big`, `middle`, and `small` are still accepted as aliases in `/tier` arguments and map to `maximus`, `medius`, and `minimus` respectively. Valid thinking levels are `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`.
+Valid tiers are `maximus`, `medius`, and `minimus`; any other name (including the removed legacy names `big`, `middle`, and `small`) is rejected with an invalid-tier message. Valid thinking levels are `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`.
 
 ## Configuration
 
@@ -85,7 +85,7 @@ Valid tiers are `maximus`, `medius`, and `minimus`. The legacy names `big`, `mid
 }
 ```
 
-Legacy config files using the old keys `big`, `middle`, and `small` are still read, mapping to `maximus`, `medius`, and `minimus`. Canonical keys take precedence when both are present, and saving through `/tier` rewrites the file with the canonical keys.
+Only the canonical keys `maximus`, `medius`, and `minimus` are read. Missing keys are treated as unconfigured, and keys using the removed legacy names `big`, `middle`, and `small` are ignored.
 
 `provider` and `model` must identify a physical model available in Pi. If `thinkingLevel` is set, requests use it; otherwise the tier follows the thinking level selected for the session.
 
