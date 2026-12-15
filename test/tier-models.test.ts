@@ -457,6 +457,43 @@ describe("tier command", () => {
 		});
 	});
 
+	it("updates the tier page and preserves earlier edits when editing two tiers in one session", async () => {
+		const chosen = makeModel("openai-codex", "gpt-6.3-astra");
+		const registry = createRegistry([chosen]);
+		const { ui, selects, notifications } = createUi([
+			"maximus → (not set)",
+			"high",
+			"medius → (not set)",
+			"low",
+			undefined,
+		]);
+		selectorState.queue = [
+			{ provider: chosen.provider, id: chosen.id },
+			{ provider: chosen.provider, id: chosen.id },
+		];
+		const ctx = createContext(registry, ui, true);
+		const { command } = await loadExtension();
+
+		await command.handler("", ctx);
+
+		expect(selects[2]?.options).toEqual([
+			"maximus → openai-codex/gpt-6.3-astra:high",
+			"medius → (not set)",
+			"minimus → (not set)",
+		]);
+		expect(selects[4]?.options).toEqual([
+			"maximus → openai-codex/gpt-6.3-astra:high",
+			"medius → openai-codex/gpt-6.3-astra:low",
+			"minimus → (not set)",
+		]);
+		expect(ui.custom).toHaveBeenCalledTimes(2);
+		expect(notifications).toHaveLength(2);
+		expect(readTierConfig()).toEqual({
+			maximus: { provider: "openai-codex", model: "gpt-6.3-astra", thinkingLevel: "high" },
+			medius: { provider: "openai-codex", model: "gpt-6.3-astra", thinkingLevel: "low" },
+		});
+	});
+
 	it("re-opens the tier page when Esc is pressed on the model page", async () => {
 		const chosen = makeModel("openai-codex", "gpt-6.3-astra");
 		const registry = createRegistry([chosen]);

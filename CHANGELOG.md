@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.3] - 2026-12-15
+
+### Fixed
+
+- Saving in `/tier`'s interactive flow updates the in-memory config, so the returned tier page shows the new mapping and editing another tier in the same session preserves earlier saves.
+
 ## [0.3.2] - 2026-12-15
 
 ### Fixed

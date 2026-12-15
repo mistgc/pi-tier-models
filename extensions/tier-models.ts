@@ -46,7 +46,8 @@ function formatTarget(target: TierTarget | undefined): string {
 }
 
 function saveTier(ctx: ExtensionCommandContext, config: TierConfig, tier: Tier, target: TierTarget, suffix = ""): void {
-	writeConfig({ ...config, [tier]: target });
+	config[tier] = target;
+	writeConfig(config);
 	const level = target.thinkingLevel ? `:${target.thinkingLevel}` : suffix;
 	ctx.ui.notify(`tier/${tier} → ${target.provider}/${target.model}${level} (saved to ${CONFIG_PATH})`, "info");
 }
