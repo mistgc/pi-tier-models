@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-15
+
+### Changed
+
+- **Breaking:** renamed the virtual tier models from `tier/big`, `tier/middle`, `tier/small` to `tier/maximus`, `tier/medius`, `tier/minimus`.
+- Canonical config keys are now `maximus`, `medius`, and `minimus`; `/tier` writes canonical keys and migrates legacy files.
+- `/tier` still accepts `big`, `middle`, and `small` as aliases, while the interactive picker and mapping output show the new names.
+
+### Compatibility
+
+- Existing configs using legacy `big`, `middle`, and `small` keys are still read, with canonical keys taking precedence when both are present.
+
 ## [0.1.0] - 2026-12-15
 
 ### Added

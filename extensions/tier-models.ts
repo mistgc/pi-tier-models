@@ -1,5 +1,5 @@
 /**
- * tier-models - virtual provider `tier` exposing tier/big, tier/middle, tier/small.
+ * tier-models - virtual provider `tier` exposing tier/maximus, tier/medius, tier/minimus.
  * Requests route to physical models from ~/.pi/agent/tier-models.json; no defaults
  * ship and an empty config is written on first load. Edit mappings with `/tier`.
  */
@@ -10,8 +10,10 @@ import { ModelSelectorComponent, type ExtensionAPI, type ExtensionCommandContext
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 
 const PROVIDER = "tier";
-const TIERS = ["big", "middle", "small"] as const;
+const TIERS = ["maximus", "medius", "minimus"] as const;
 type Tier = (typeof TIERS)[number];
+const LEGACY: Record<string, Tier> = { big: "maximus", middle: "medius", small: "minimus" };
+const LEGACY_KEYS: Record<Tier, string> = { maximus: "big", medius: "middle", minimus: "small" };
 const LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 type Level = (typeof LEVELS)[number];
 
@@ -25,7 +27,13 @@ const EMPTY_CONFIG: TierConfig = {};
 
 function readConfig(): TierConfig {
 	try {
-		return JSON.parse(readFileSync(CONFIG_PATH, "utf8")) as TierConfig;
+		const raw = JSON.parse(readFileSync(CONFIG_PATH, "utf8")) as Record<string, TierTarget | undefined>;
+		const config: TierConfig = {};
+		for (const tier of TIERS) {
+			const target = raw[tier] ?? raw[LEGACY_KEYS[tier]];
+			if (target) config[tier] = target;
+		}
+		return config;
 	} catch {
 		return {};
 	}
@@ -37,6 +45,7 @@ function writeConfig(config: TierConfig): void {
 }
 
 const isTier = (value: string): value is Tier => (TIERS as readonly string[]).includes(value);
+const resolveTier = (value: string): Tier | undefined => (isTier(value) ? value : LEGACY[value]);
 const isLevel = (value: string): value is Level => (LEVELS as readonly string[]).includes(value);
 
 function formatTarget(target: TierTarget | undefined): string {
@@ -112,7 +121,7 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	pi.registerCommand("tier", {
-		description: "Show or set the physical model behind tier/big, tier/middle, tier/small",
+		description: "Show or set the physical model behind tier/maximus, tier/medius, tier/minimus",
 		handler: async (args: string, ctx: ExtensionCommandContext) => {
 			const config = readConfig();
 			const [tierArg, spec] = args.trim().split(/\s+/).filter(Boolean);
@@ -131,7 +140,8 @@ export default function (pi: ExtensionAPI) {
 				writeConfig(EMPTY_CONFIG);
 				return ctx.ui.notify("Tier models reset; all tiers are unset.", "info");
 			}
-			if (!isTier(tierArg)) return ctx.ui.notify(`Unknown tier "${tierArg}". Use one of: ${TIERS.join(", ")}`, "warning");
+			const tier = resolveTier(tierArg);
+			if (!tier) return ctx.ui.notify(`Unknown tier "${tierArg}". Use one of: ${TIERS.join(", ")}`, "warning");
 			if (!spec) return ctx.ui.notify(`Usage: /tier ${tierArg} <provider>/<model>[:<thinkingLevel>]`, "info");
 			const match = /^([^/:]+)\/([^:]+)(?::([a-z]+))?$/.exec(spec);
 			if (!match) return ctx.ui.notify(`Expected <provider>/<model>[:<thinkingLevel>], got "${spec}"`, "warning");
@@ -144,7 +154,7 @@ export default function (pi: ExtensionAPI) {
 					return ctx.ui.notify(`${provider}/${model} supports thinking levels: ${supported.join(", ")} (got "${level}")`, "warning");
 				}
 			}
-			saveTier(ctx, config, tierArg, { provider, model, ...(level ? { thinkingLevel: level as Level } : {}) });
+			saveTier(ctx, config, tier, { provider, model, ...(level ? { thinkingLevel: level as Level } : {}) });
 		},
 	});
 }

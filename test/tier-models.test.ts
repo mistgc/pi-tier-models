@@ -116,9 +116,9 @@ function createRegistry(
 		runtime: {
 			marker: "fake-runtime",
 			getAvailableSnapshot: () => [
-				{ provider: "tier", id: "big" },
-				{ provider: "tier", id: "middle" },
-				{ provider: "tier", id: "small" },
+				{ provider: "tier", id: "maximus" },
+				{ provider: "tier", id: "medius" },
+				{ provider: "tier", id: "minimus" },
 				...models,
 			],
 		},
@@ -178,13 +178,13 @@ function routeRequest(thinkingLevel: string) {
 }
 
 describe("tier-models registration", () => {
-	it("registers exactly tier/big, tier/middle, tier/small and starts with an empty config", async () => {
+	it("registers exactly tier/maximus, tier/medius, tier/minimus and starts with an empty config", async () => {
 		const { virtualModels } = await loadExtension();
 
 		expect(virtualModels.map((m) => `${m.provider}/${m.id}`)).toEqual([
-			"tier/big",
-			"tier/middle",
-			"tier/small",
+			"tier/maximus",
+			"tier/medius",
+			"tier/minimus",
 		]);
 		for (const model of virtualModels) {
 			expect(model.name).toBe(`Tier ${model.id}`);
@@ -196,32 +196,72 @@ describe("tier-models registration", () => {
 	});
 
 	it("keeps an existing config on load", async () => {
-		const existing = { big: { provider: "p", model: "m" } };
+		const existing = { maximus: { provider: "p", model: "m" } };
 		await loadExtension({ withConfig: existing });
 		expect(readTierConfig()).toEqual(existing);
+	});
+
+	it("keeps a legacy-keyed config untouched on load", async () => {
+		const legacy = { big: { provider: "p", model: "m" } };
+		await loadExtension({ withConfig: legacy });
+		expect(readTierConfig()).toEqual(legacy);
 	});
 });
 
 describe("tier routing", () => {
 	it("routes to the configured physical model and thinking level", async () => {
-		const big = makeModel("openai-codex", "gpt-6.3-astra");
-		const middle = makeModel("opencode-go", "glm-5.4");
-		const registry = createRegistry([big, middle]);
+		const maximus = makeModel("openai-codex", "gpt-6.3-astra");
+		const medius = makeModel("opencode-go", "glm-5.4");
+		const registry = createRegistry([maximus, medius]);
+		const ctx = createContext(registry, createUi().ui, false);
+		const { tiers } = await loadExtension({
+			withConfig: {
+				maximus: { provider: "openai-codex", model: "gpt-6.3-astra", thinkingLevel: "high" },
+				medius: { provider: "opencode-go", model: "glm-5.4" },
+			},
+		});
+
+		const maximusRoute = await tiers.get("maximus")!.route(routeRequest("low"), ctx);
+		expect(maximusRoute.model).toBe(maximus);
+		expect(maximusRoute.thinkingLevel).toBe("high");
+
+		const mediusRoute = await tiers.get("medius")!.route(routeRequest("low"), ctx);
+		expect(mediusRoute.model).toBe(medius);
+		expect(mediusRoute.thinkingLevel).toBe("low");
+	});
+
+	it("reads legacy big/middle/small config keys as maximus/medius/minimus", async () => {
+		const maximus = makeModel("openai-codex", "gpt-6.3-astra");
+		const medius = makeModel("opencode-go", "glm-5.4");
+		const minimus = makeModel("opencode-go", "deepseek-v4.1-flash");
+		const registry = createRegistry([maximus, medius, minimus]);
 		const ctx = createContext(registry, createUi().ui, false);
 		const { tiers } = await loadExtension({
 			withConfig: {
 				big: { provider: "openai-codex", model: "gpt-6.3-astra", thinkingLevel: "high" },
 				middle: { provider: "opencode-go", model: "glm-5.4" },
+				small: { provider: "opencode-go", model: "deepseek-v4.1-flash" },
 			},
 		});
 
-		const bigRoute = await tiers.get("big")!.route(routeRequest("low"), ctx);
-		expect(bigRoute.model).toBe(big);
-		expect(bigRoute.thinkingLevel).toBe("high");
+		expect((await tiers.get("maximus")!.route(routeRequest("low"), ctx)).model).toBe(maximus);
+		expect((await tiers.get("medius")!.route(routeRequest("low"), ctx)).model).toBe(medius);
+		expect((await tiers.get("minimus")!.route(routeRequest("low"), ctx)).model).toBe(minimus);
+	});
 
-		const middleRoute = await tiers.get("middle")!.route(routeRequest("low"), ctx);
-		expect(middleRoute.model).toBe(middle);
-		expect(middleRoute.thinkingLevel).toBe("low");
+	it("prefers canonical config keys over legacy aliases", async () => {
+		const canonical = makeModel("openai-codex", "gpt-6.3-astra");
+		const legacy = makeModel("opencode-go", "glm-5.4");
+		const registry = createRegistry([canonical, legacy]);
+		const ctx = createContext(registry, createUi().ui, false);
+		const { tiers } = await loadExtension({
+			withConfig: {
+				maximus: { provider: "openai-codex", model: "gpt-6.3-astra" },
+				big: { provider: "opencode-go", model: "glm-5.4" },
+			},
+		});
+
+		expect((await tiers.get("maximus")!.route(routeRequest("low"), ctx)).model).toBe(canonical);
 	});
 
 	it("throws a friendly error when the tier is not configured", async () => {
@@ -229,27 +269,27 @@ describe("tier routing", () => {
 		const ctx = createContext(registry, createUi().ui, false);
 		const { tiers } = await loadExtension();
 
-		await expect(async () => tiers.get("small")!.route(routeRequest("medium"), ctx)).rejects.toThrow(
-			/tier\/small is not configured.*\/tier small <provider>\/<model>/,
+		await expect(async () => tiers.get("minimus")!.route(routeRequest("medium"), ctx)).rejects.toThrow(
+			/tier\/minimus is not configured.*\/tier minimus <provider>\/<model>/,
 		);
 	});
 
 	it("throws a friendly error for unknown or virtual targets", async () => {
-		const virtualTarget = makeModel("tier", "big", { api: "pi-virtual" });
+		const virtualTarget = makeModel("tier", "maximus", { api: "pi-virtual" });
 		const registry = createRegistry([virtualTarget]);
 		const ctx = createContext(registry, createUi().ui, false);
 		const { tiers } = await loadExtension({
 			withConfig: {
-				big: { provider: "ghost", model: "missing" },
-				middle: { provider: "tier", model: "big" },
+				maximus: { provider: "ghost", model: "missing" },
+				medius: { provider: "tier", model: "maximus" },
 			},
 		});
 
-		await expect(async () => tiers.get("big")!.route(routeRequest("medium"), ctx)).rejects.toThrow(
-			/tier\/big points at ghost\/missing, which is not an available physical model/,
+		await expect(async () => tiers.get("maximus")!.route(routeRequest("medium"), ctx)).rejects.toThrow(
+			/tier\/maximus points at ghost\/missing, which is not an available physical model/,
 		);
-		await expect(async () => tiers.get("middle")!.route(routeRequest("medium"), ctx)).rejects.toThrow(
-			/tier\/middle points at tier\/big, which is not an available physical model/,
+		await expect(async () => tiers.get("medius")!.route(routeRequest("medium"), ctx)).rejects.toThrow(
+			/tier\/medius points at tier\/maximus, which is not an available physical model/,
 		);
 	});
 
@@ -258,10 +298,10 @@ describe("tier routing", () => {
 		const registry = createRegistry([model], []);
 		const ctx = createContext(registry, createUi().ui, false);
 		const { tiers } = await loadExtension({
-			withConfig: { big: { provider: "openai-codex", model: "gpt-6.3-astra" } },
+			withConfig: { maximus: { provider: "openai-codex", model: "gpt-6.3-astra" } },
 		});
 
-		await expect(async () => tiers.get("big")!.route(routeRequest("medium"), ctx)).rejects.toThrow(
+		await expect(async () => tiers.get("maximus")!.route(routeRequest("medium"), ctx)).rejects.toThrow(
 			/no credentials.*\/login/i,
 		);
 	});
@@ -275,12 +315,48 @@ describe("tier command", () => {
 		const ctx = createContext(registry, ui, false);
 		const { command } = await loadExtension();
 
+		await command.handler("maximus openai-codex/gpt-6.3-astra:high", ctx);
+
+		expect(readTierConfig()).toEqual({
+			maximus: { provider: "openai-codex", model: "gpt-6.3-astra", thinkingLevel: "high" },
+		});
+		expect(notifications[0]?.message).toContain("tier/maximus → openai-codex/gpt-6.3-astra:high");
+	});
+
+	it("accepts legacy big/middle/small CLI aliases and migrates config to canonical keys", async () => {
+		const model = makeModel("openai-codex", "gpt-6.3-astra");
+		const registry = createRegistry([model]);
+		const { ui, notifications } = createUi();
+		const ctx = createContext(registry, ui, false);
+		const { command } = await loadExtension({
+			withConfig: {
+				middle: { provider: "opencode-go", model: "glm-5.4" },
+				small: { provider: "opencode-go", model: "deepseek-v4.1-flash" },
+			},
+		});
+
 		await command.handler("big openai-codex/gpt-6.3-astra:high", ctx);
 
 		expect(readTierConfig()).toEqual({
-			big: { provider: "openai-codex", model: "gpt-6.3-astra", thinkingLevel: "high" },
+			maximus: { provider: "openai-codex", model: "gpt-6.3-astra", thinkingLevel: "high" },
+			medius: { provider: "opencode-go", model: "glm-5.4" },
+			minimus: { provider: "opencode-go", model: "deepseek-v4.1-flash" },
 		});
-		expect(notifications[0]?.message).toContain("tier/big → openai-codex/gpt-6.3-astra:high");
+		expect(notifications[0]?.message).toContain("tier/maximus → openai-codex/gpt-6.3-astra:high");
+	});
+
+	it("lists valid tier names for an unknown tier", async () => {
+		const registry = createRegistry([]);
+		const { ui, notifications } = createUi();
+		const ctx = createContext(registry, ui, false);
+		const { command } = await loadExtension();
+
+		await command.handler("huge p/m", ctx);
+
+		expect(notifications[0]?.level).toBe("warning");
+		expect(notifications[0]?.message).toBe(
+			'Unknown tier "huge". Use one of: maximus, medius, minimus',
+		);
 	});
 
 	it("rejects a direct thinking level the known model does not support", async () => {
@@ -290,7 +366,7 @@ describe("tier command", () => {
 		const ctx = createContext(registry, ui, false);
 		const { command } = await loadExtension();
 
-		await command.handler("middle opencode-go/glm-5.4:xhigh", ctx);
+		await command.handler("medius opencode-go/glm-5.4:xhigh", ctx);
 
 		expect(readTierConfig()).toEqual({});
 		expect(notifications[0]?.level).toBe("warning");
@@ -302,7 +378,7 @@ describe("tier command", () => {
 		const { ui, notifications } = createUi();
 		const ctx = createContext(registry, ui, false);
 		const { command } = await loadExtension({
-			withConfig: { big: { provider: "p", model: "m" } },
+			withConfig: { maximus: { provider: "p", model: "m" } },
 		});
 
 		await command.handler("reset", ctx);
@@ -316,13 +392,14 @@ describe("tier command", () => {
 		const { ui, notifications } = createUi();
 		const ctx = createContext(registry, ui, false);
 		const { command } = await loadExtension({
-			withConfig: { big: { provider: "p", model: "m", thinkingLevel: "high" } },
+			withConfig: { maximus: { provider: "p", model: "m", thinkingLevel: "high" } },
 		});
 
 		await command.handler("", ctx);
 
-		expect(notifications[0]?.message).toContain("big: p/m:high");
-		expect(notifications[0]?.message).toContain("middle: (not set)");
+		expect(notifications[0]?.message).toContain("maximus: p/m:high");
+		expect(notifications[0]?.message).toContain("medius: (not set)");
+		expect(notifications[0]?.message).toContain("minimus: (not set)");
 	});
 
 	it("offers thinking-level options matching the chosen model's supported levels", async () => {
@@ -331,7 +408,7 @@ describe("tier command", () => {
 			thinkingLevelMap: { xhigh: null, max: "max" },
 		});
 		const registry = createRegistry([chosen]);
-		const { ui, selects, notifications } = createUi(["big → (not set)", "medium"]);
+		const { ui, selects, notifications } = createUi(["maximus → (not set)", "medium"]);
 		selectorState.next = { provider: chosen.provider, id: chosen.id };
 		const ctx = createContext(registry, ui, true);
 		const { command } = await loadExtension();
@@ -339,14 +416,14 @@ describe("tier command", () => {
 		await command.handler("", ctx);
 
 		expect(selects[0]?.options).toEqual([
-			"big → (not set)",
-			"middle → (not set)",
-			"small → (not set)",
+			"maximus → (not set)",
+			"medius → (not set)",
+			"minimus → (not set)",
 		]);
 		const expectedLevels = getSupportedThinkingLevels(chosen as unknown as Model<Api>);
 		expect(expectedLevels).toEqual(["off", "minimal", "low", "medium", "high", "max"]);
 		expect(selects[1]?.title).toBe(
-			"Thinking level for tier/big (openai-codex/gpt-6.3-astra)",
+			"Thinking level for tier/maximus (openai-codex/gpt-6.3-astra)",
 		);
 		expect(selects[1]?.options).toEqual([
 			"follow selection level ✓",
@@ -359,15 +436,15 @@ describe("tier command", () => {
 		expect(runtime.getAvailableSnapshot().some((m) => m.provider === "openai-codex")).toBe(true);
 
 		expect(readTierConfig()).toEqual({
-			big: { provider: "openai-codex", model: "gpt-6.3-astra", thinkingLevel: "medium" },
+			maximus: { provider: "openai-codex", model: "gpt-6.3-astra", thinkingLevel: "medium" },
 		});
-		expect(notifications[0]?.message).toContain("tier/big → openai-codex/gpt-6.3-astra:medium");
+		expect(notifications[0]?.message).toContain("tier/maximus → openai-codex/gpt-6.3-astra:medium");
 	});
 
 	it("limits interactive options to off for a non-reasoning model and supports follow selection level", async () => {
 		const chosen = makeModel("opencode-go", "plain-model", { reasoning: false });
 		const registry = createRegistry([chosen]);
-		const { ui, selects } = createUi(["small → (not set)", "follow selection level ✓"]);
+		const { ui, selects } = createUi(["minimus → (not set)", "follow selection level ✓"]);
 		selectorState.next = { provider: chosen.provider, id: chosen.id };
 		const ctx = createContext(registry, ui, true);
 		const { command } = await loadExtension();
@@ -377,7 +454,7 @@ describe("tier command", () => {
 		expect(getSupportedThinkingLevels(chosen as unknown as Model<Api>)).toEqual(["off"]);
 		expect(selects[1]?.options).toEqual(["follow selection level ✓", "off"]);
 		expect(readTierConfig()).toEqual({
-			small: { provider: "opencode-go", model: "plain-model" },
+			minimus: { provider: "opencode-go", model: "plain-model" },
 		});
 	});
 });

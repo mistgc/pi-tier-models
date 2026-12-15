@@ -2,9 +2,9 @@
 
 A [Pi](https://pi.dev) extension that adds a virtual provider `tier` with exactly three selectable models:
 
-- `tier/big`
-- `tier/middle`
-- `tier/small`
+- `tier/maximus`
+- `tier/medius`
+- `tier/minimus`
 
 Each tier routes every request to a physical model you configure. The mapping lives in `~/.pi/agent/tier-models.json` and can be changed at runtime with `/tier`, without restarting Pi.
 
@@ -12,7 +12,7 @@ Each tier routes every request to a physical model you configure. The mapping li
 
 Multi-agent workflows often give different roles different models: a strong model for planning and review, a balanced model for implementation, and a fast or cheap model for routine subtasks. Hard-coding those model ids everywhere couples prompts, scripts, and subagent definitions to specific providers.
 
-With `tier/big`, `tier/middle`, and `tier/small`, agents select a role by capability tier while you control the actual providers and models in one place. Swap a model, change a thinking level, or move to a new provider across every agent at once.
+With `tier/maximus`, `tier/medius`, and `tier/minimus`, agents select a role by capability tier while you control the actual providers and models in one place. Swap a model, change a thinking level, or move to a new provider across every agent at once.
 
 ## Install
 
@@ -42,12 +42,12 @@ The package has no runtime dependencies beyond the Pi packages that Pi itself pr
 2. Point the tiers at physical models you have credentials for:
 
    ```bash
-   /tier big openai-codex/gpt-6.3-astra:high
-   /tier middle opencode-go/glm-5.4
-   /tier small opencode-go/deepseek-v4.1-flash:off
+   /tier maximus openai-codex/gpt-6.3-astra:high
+   /tier medius opencode-go/glm-5.4
+   /tier minimus opencode-go/deepseek-v4.1-flash:off
    ```
 
-3. Select `tier/big`, `tier/middle`, or `tier/small` in Pi's model picker (or with `pi --model tier/big`).
+3. Select `tier/maximus`, `tier/medius`, or `tier/minimus` in Pi's model picker (or with `pi --model tier/maximus`).
 
 On first load the extension writes an empty `{}` config to `~/.pi/agent/tier-models.json`. No personal model defaults are shipped, so nothing routes until you configure it.
 
@@ -60,7 +60,7 @@ On first load the extension writes an empty `{}` config to `~/.pi/agent/tier-mod
 - `/tier <tier> <provider>/<model>[:<thinkingLevel>]` — set a tier directly. `thinkingLevel` is optional and validated against the model's supported levels when the model is known.
 - `/tier reset` — clear all tiers back to `{}`.
 
-Valid tiers are `big`, `middle`, and `small`. Valid thinking levels are `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`.
+Valid tiers are `maximus`, `medius`, and `minimus`. The legacy names `big`, `middle`, and `small` are still accepted as aliases in `/tier` arguments and map to `maximus`, `medius`, and `minimus` respectively. Valid thinking levels are `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`.
 
 ## Configuration
 
@@ -68,22 +68,24 @@ Valid tiers are `big`, `middle`, and `small`. Valid thinking levels are `off`, `
 
 ```json
 {
-  "big": {
+  "maximus": {
     "provider": "openai-codex",
     "model": "gpt-6.3-astra",
     "thinkingLevel": "high"
   },
-  "middle": {
+  "medius": {
     "provider": "opencode-go",
     "model": "glm-5.4"
   },
-  "small": {
+  "minimus": {
     "provider": "opencode-go",
     "model": "deepseek-v4.1-flash",
     "thinkingLevel": "low"
   }
 }
 ```
+
+Legacy config files using the old keys `big`, `middle`, and `small` are still read, mapping to `maximus`, `medius`, and `minimus`. Canonical keys take precedence when both are present, and saving through `/tier` rewrites the file with the canonical keys.
 
 `provider` and `model` must identify a physical model available in Pi. If `thinkingLevel` is set, requests use it; otherwise the tier follows the thinking level selected for the session.
 
@@ -101,7 +103,7 @@ Valid tiers are `big`, `middle`, and `small`. Valid thinking levels are `off`, `
 
 ## Note on Pi virtual models
 
-`tier/big`, `tier/middle`, and `tier/small` are virtual catalog entries registered with `pi.registerVirtualModel()`. A virtual model never reaches a provider itself: Pi hands each request to the extension's `route()` callback, which selects the physical model and thinking level. Pi then streams the physical model and records the physical model on assistant messages, so retries, context accounting, and session history reflect the model that actually answered.
+`tier/maximus`, `tier/medius`, and `tier/minimus` are virtual catalog entries registered with `pi.registerVirtualModel()`. A virtual model never reaches a provider itself: Pi hands each request to the extension's `route()` callback, which selects the physical model and thinking level. Pi then streams the physical model and records the physical model on assistant messages, so retries, context accounting, and session history reflect the model that actually answered.
 
 ## Development
 
