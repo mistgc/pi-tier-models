@@ -21,7 +21,18 @@ import {
 	type Model,
 	type Provider,
 } from "@earendil-works/pi-ai";
-import { classifierErrorResult } from "@earendil-works/pi-ai/utils/model-operations";
+
+function classifierErrorResult(model: ClassifierModel<ClassifierApi>, error: unknown, aborted = false): ClassifierResult {
+	return {
+		api: model.api,
+		provider: model.provider,
+		model: model.id,
+		answers: {},
+		stopReason: aborted ? "aborted" : "error",
+		errorMessage: error instanceof Error ? error.message : String(error),
+		timestamp: Date.now(),
+	};
+}
 
 const PROVIDER = "tier";
 const CHAT_TIERS = ["maximus", "medius", "minimus"] as const;
