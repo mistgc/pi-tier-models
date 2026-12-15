@@ -6,7 +6,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
-- Use extension-safe imports: replaced the unsupported  subpath with a local classifier error helper, so the extension loads when installed without its own .
+- Use extension-safe imports: replaced the unsupported `@earendil-works/pi-ai/utils/model-operations` subpath with a local classifier error helper, so the extension loads when installed without its own `node_modules`.
 
 ## [0.5.0] - 2026-12-15
 
