@@ -35,8 +35,11 @@ interface TestModel {
 	id: string;
 	name: string;
 	api: string;
-	reasoning: boolean;
+	type?: "chat" | "classifier";
+	reasoning?: boolean;
 	thinkingLevelMap?: Record<string, string | null>;
+	input?: ("text" | "image")[];
+	contextWindow?: number;
 }
 
 interface VirtualModel {
@@ -53,6 +56,14 @@ interface VirtualModel {
 interface TierCommand {
 	description: string;
 	handler: (args: string, ctx: ExtensionCommandContext) => Promise<void>;
+}
+
+interface TierProvider {
+	id: string;
+	getModels: () => TestModel[];
+	getAllModels: () => TestModel[];
+	filterAllModels?: (models: TestModel[], credential?: unknown) => TestModel[];
+	classify: (model: TestModel, context: unknown, options?: Record<string, unknown>) => Promise<Record<string, unknown>>;
 }
 
 const LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
@@ -109,11 +120,31 @@ function makeModel(
 	};
 }
 
+function makeClassifier(
+	provider: string,
+	id: string,
+	options: { api?: string; input?: ("text" | "image")[] } = {},
+): TestModel {
+	return {
+		provider,
+		id,
+		name: `${provider}/${id}`,
+		api: options.api ?? "typesafe-system-one",
+		type: "classifier",
+		input: options.input ?? ["text"],
+		contextWindow: 64000,
+	};
+}
+
 function createRegistry(
 	models: TestModel[],
 	authedProviders: Iterable<string> = models.map((m) => m.provider),
+	classifyImpl?: (model: TestModel, context: unknown, options?: Record<string, unknown>) => unknown,
 ) {
 	const authed = new Set(authedProviders);
+	const typeOf = (model: TestModel) => model.type ?? "chat";
+	const modelsOfType = (type: string, provider?: string) =>
+		models.filter((m) => typeOf(m) === type && (provider === undefined || m.provider === provider));
 	return {
 		runtime: {
 			marker: "fake-runtime",
@@ -124,8 +155,25 @@ function createRegistry(
 				...models,
 			],
 		},
-		find: (provider: string, id: string) => models.find((m) => m.provider === provider && m.id === id),
+		find: (provider: string, id: string) =>
+			models.find((m) => typeOf(m) === "chat" && m.provider === provider && m.id === id),
+		findOfType: (type: string, provider: string, id: string) =>
+			models.find((m) => typeOf(m) === type && m.provider === provider && m.id === id),
+		getModelsOfType: (type: string, provider?: string) => modelsOfType(type, provider),
+		getAvailableOfType: async (type: string, provider?: string) =>
+			modelsOfType(type, provider).filter((m) => authed.has(m.provider)),
 		hasConfiguredAuth: (model: TestModel) => authed.has(model.provider),
+		classify: vi.fn(async (model: TestModel, context: unknown, options?: Record<string, unknown>) => {
+			if (classifyImpl) return classifyImpl(model, context, options);
+			return {
+				api: model.api,
+				provider: model.provider,
+				model: model.id,
+				answers: { ok: { type: "bool", probability: 1 } },
+				stopReason: "stop",
+				timestamp: 1,
+			};
+		}),
 	};
 }
 
@@ -167,6 +215,7 @@ async function loadExtension(options: { withConfig?: unknown } = {}) {
 	const tiers = new Map<string, VirtualModel>();
 	const commands = new Map<string, TierCommand>();
 	const handlers = new Map<string, ((event: Record<string, unknown>, ctx: ExtensionCommandContext) => unknown)[]>();
+	const providers = new Map<string, TierProvider>();
 	let thinkingLevel = "medium";
 	const setThinkingLevel = vi.fn((level: string) => {
 		thinkingLevel = level;
@@ -177,6 +226,10 @@ async function loadExtension(options: { withConfig?: unknown } = {}) {
 			if (index >= 0) virtualModels[index] = definition;
 			else virtualModels.push(definition);
 			tiers.set(definition.id, definition);
+		},
+		registerProvider: (providerOrName: string | TierProvider, config?: TierProvider) => {
+			if (typeof providerOrName === "string") providers.set(providerOrName, config!);
+			else providers.set(providerOrName.id, providerOrName);
 		},
 		registerCommand: (name: string, command: TierCommand) => commands.set(name, command),
 		on: (event: string, handler: (event: Record<string, unknown>, ctx: ExtensionCommandContext) => unknown) => {
@@ -193,7 +246,12 @@ async function loadExtension(options: { withConfig?: unknown } = {}) {
 	const emit = async (event: string, payload: Record<string, unknown>, ctx: ExtensionCommandContext) => {
 		for (const handler of handlers.get(event) ?? []) await handler(payload, ctx);
 	};
-	return { virtualModels, command, tiers, emit, setThinkingLevel, getThinkingLevel: () => thinkingLevel };
+	const provider = () => {
+		const current = providers.get("tier");
+		if (!current) throw new Error("tier provider was not registered");
+		return current;
+	};
+	return { virtualModels, command, tiers, emit, setThinkingLevel, getThinkingLevel: () => thinkingLevel, providers, provider };
 }
 
 function routeRequest(thinkingLevel: string) {
@@ -332,9 +390,9 @@ describe("tier command", () => {
 		}
 
 		expect(notifications.map((n) => [n.level, n.message])).toEqual([
-			["warning", 'Unknown tier "big". Use one of: maximus, medius, minimus'],
-			["warning", 'Unknown tier "middle". Use one of: maximus, medius, minimus'],
-			["warning", 'Unknown tier "small". Use one of: maximus, medius, minimus'],
+			["warning", 'Unknown tier "big". Use one of: maximus, medius, minimus, arbiter'],
+			["warning", 'Unknown tier "middle". Use one of: maximus, medius, minimus, arbiter'],
+			["warning", 'Unknown tier "small". Use one of: maximus, medius, minimus, arbiter'],
 		]);
 		expect(readTierConfig()).toEqual({});
 	});
@@ -349,7 +407,7 @@ describe("tier command", () => {
 
 		expect(notifications[0]?.level).toBe("warning");
 		expect(notifications[0]?.message).toBe(
-			'Unknown tier "huge". Use one of: maximus, medius, minimus',
+			'Unknown tier "huge". Use one of: maximus, medius, minimus, arbiter',
 		);
 	});
 
@@ -367,18 +425,22 @@ describe("tier command", () => {
 		expect(notifications[0]?.message).toContain("supports thinking levels");
 	});
 
-	it("resets all tiers to an empty config", async () => {
+	it("resets all four tiers to an empty config", async () => {
 		const registry = createRegistry([]);
 		const { ui, notifications } = createUi();
 		const ctx = createContext(registry, ui, false);
-		const { command } = await loadExtension({
-			withConfig: { maximus: { provider: "p", model: "m" } },
+		const { command, provider } = await loadExtension({
+			withConfig: {
+				maximus: { provider: "p", model: "m" },
+				arbiter: { provider: "opencode-go", model: "jev-1.14" },
+			},
 		});
 
 		await command.handler("reset", ctx);
 
 		expect(readTierConfig()).toEqual({});
 		expect(notifications[0]?.message).toMatch(/reset/i);
+		expect(provider().filterAllModels!(provider().getAllModels())).toEqual([]);
 	});
 
 	it("lists tiers without UI", async () => {
@@ -394,6 +456,7 @@ describe("tier command", () => {
 		expect(notifications[0]?.message).toContain("maximus: p/m:high");
 		expect(notifications[0]?.message).toContain("medius: (not set)");
 		expect(notifications[0]?.message).toContain("minimus: (not set)");
+		expect(notifications[0]?.message).toContain("arbiter: (not set)");
 	});
 
 	it("offers thinking-level options matching the chosen model's supported levels", async () => {
@@ -413,6 +476,7 @@ describe("tier command", () => {
 			"maximus → (not set)",
 			"medius → (not set)",
 			"minimus → (not set)",
+			"arbiter → (not set)",
 		]);
 		const expectedLevels = getSupportedThinkingLevels(chosen as unknown as Model<Api>);
 		expect(expectedLevels).toEqual(["off", "minimal", "low", "medium", "high", "max"]);
@@ -501,11 +565,13 @@ describe("tier command", () => {
 			"maximus → openai-codex/gpt-6.3-astra:high",
 			"medius → (not set)",
 			"minimus → (not set)",
+			"arbiter → (not set)",
 		]);
 		expect(selects[4]?.options).toEqual([
 			"maximus → openai-codex/gpt-6.3-astra:high",
 			"medius → openai-codex/gpt-6.3-astra:low",
 			"minimus → (not set)",
+			"arbiter → (not set)",
 		]);
 		expect(ui.custom).toHaveBeenCalledTimes(2);
 		expect(notifications).toHaveLength(2);
@@ -772,3 +838,400 @@ describe("session thinking level", () => {
 	});
 });
 
+const arbiterContext = {
+	state: { message: "The change works, thanks." },
+	questions: {
+		approved: {
+			type: "bool" as const,
+			instructions: "Does the user approve?",
+			criteria: { true: "Approval", false: "No approval" },
+		},
+	},
+};
+
+describe("tier/arbiter classifier provider", () => {
+	it("registers tier/arbiter as a classifier in the catalog but not as a chat model", async () => {
+		const { virtualModels, provider } = await loadExtension();
+
+		expect(virtualModels.map((m) => `${m.provider}/${m.id}`)).toEqual([
+			"tier/maximus",
+			"tier/medius",
+			"tier/minimus",
+		]);
+		const tierProvider = provider();
+		expect(tierProvider.id).toBe("tier");
+		expect(tierProvider.getModels()).toEqual([]);
+		expect(tierProvider.getAllModels().map((m) => `${m.provider}/${m.id}:${m.type}`)).toEqual([
+			"tier/arbiter:classifier",
+		]);
+		expect(tierProvider.filterAllModels!(tierProvider.getAllModels())).toEqual([]);
+	});
+
+	it("makes tier/arbiter available only while arbiter is configured and refreshes on saves", async () => {
+		const physical = makeClassifier("opencode-go", "jev-1.14");
+		const registry = createRegistry([physical]);
+		const { ui } = createUi();
+		const ctx = createContext(registry, ui, false);
+		const { command, provider } = await loadExtension({
+			withConfig: { maximus: { provider: "p", model: "m" } },
+		});
+		const available = () => {
+			const p = provider();
+			return p.filterAllModels!(p.getAllModels()).map((m) => `${m.provider}/${m.id}`);
+		};
+
+		expect(available()).toEqual([]);
+
+		await command.handler("arbiter opencode-go/jev-1.14", ctx);
+		expect(available()).toEqual(["tier/arbiter"]);
+
+		await command.handler("arbiter clear", ctx);
+		expect(available()).toEqual([]);
+		expect(readTierConfig()).toEqual({ maximus: { provider: "p", model: "m" } });
+
+		await command.handler("arbiter opencode-go/jev-1.14", ctx);
+		expect(available()).toEqual(["tier/arbiter"]);
+
+		await command.handler("reset", ctx);
+		expect(available()).toEqual([]);
+	});
+
+	it("forwards classify to the configured physical classifier model with credentials and returns its result", async () => {
+		const physical = makeClassifier("opencode-go", "jev-1.14");
+		const physicalResult = {
+			api: physical.api,
+			provider: physical.provider,
+			model: physical.id,
+			answers: { approved: { type: "bool", probability: 0.92 } },
+			usage: {
+				input: 100,
+				output: 5,
+				cacheRead: 0,
+				cacheWrite: 0,
+				totalTokens: 105,
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.001 },
+			},
+			stopReason: "stop",
+			timestamp: 42,
+		};
+		const classifyImpl = vi.fn(() => physicalResult);
+		const registry = createRegistry([physical], undefined, classifyImpl);
+		const ctx = createContext(registry, createUi().ui, false);
+		const { provider, emit } = await loadExtension({
+			withConfig: { arbiter: { provider: "opencode-go", model: "jev-1.14" } },
+		});
+		await emit("session_start", { type: "session_start", reason: "resume" }, ctx);
+		const tierProvider = provider();
+		const arbiter = tierProvider.getAllModels()[0]!;
+		const controller = new AbortController();
+		const options = {
+			signal: controller.signal,
+			temperature: 0.7,
+			sessionId: "session-1",
+			apiKey: "tier-virtual",
+			headers: { Authorization: "Bearer tier-virtual" },
+			env: { SECRET: "dummy" },
+		};
+
+		const result = await tierProvider.classify(arbiter, arbiterContext, options);
+
+		expect(result).toBe(physicalResult);
+		expect(classifyImpl).toHaveBeenCalledTimes(1);
+		expect(classifyImpl).toHaveBeenCalledWith(physical, arbiterContext, {
+			signal: controller.signal,
+			temperature: 0.7,
+			sessionId: "session-1",
+		});
+		expect((registry as unknown as { classify: ReturnType<typeof vi.fn> }).classify).toHaveBeenCalledWith(
+			physical,
+			arbiterContext,
+			{ signal: controller.signal, temperature: 0.7, sessionId: "session-1" },
+		);
+	});
+
+	it("returns a clear classifier error when arbiter is unconfigured instead of throwing", async () => {
+		const { provider } = await loadExtension();
+		const tierProvider = provider();
+		const arbiter = tierProvider.getAllModels()[0]!;
+
+		const result = (await tierProvider.classify(arbiter, arbiterContext)) as {
+			stopReason?: string;
+			answers?: Record<string, unknown>;
+			errorMessage?: string;
+			provider?: string;
+			model?: string;
+		};
+
+		expect(result.stopReason).toBe("error");
+		expect(result.answers).toEqual({});
+		expect(result.provider).toBe("tier");
+		expect(result.model).toBe("arbiter");
+		expect(result.errorMessage).toContain("tier/arbiter is not configured");
+		expect(result.errorMessage).toContain("/tier arbiter <provider>/<model>");
+	});
+
+	it("rejects chat, missing, and self-referential arbiter targets at classify time", async () => {
+		const chat = makeModel("openai-codex", "gpt-6.3-astra");
+		const registry = createRegistry([chat]);
+		const ctx = createContext(registry, createUi().ui, false);
+		const { provider, emit } = await loadExtension({
+			withConfig: { arbiter: { provider: "openai-codex", model: "gpt-6.3-astra" } },
+		});
+		await emit("session_start", { type: "session_start", reason: "resume" }, ctx);
+		const arbiter = provider().getAllModels()[0]!;
+		const classify = async () =>
+			(await provider().classify(arbiter, arbiterContext)) as { stopReason?: string; errorMessage?: string };
+
+		const chatResult = await classify();
+		expect(chatResult.stopReason).toBe("error");
+		expect(chatResult.errorMessage).toContain("chat model, not a classifier model");
+		expect(chatResult.errorMessage).toContain("/tier arbiter <provider>/<model>");
+
+		writeTierConfig({ arbiter: { provider: "ghost", model: "missing" } });
+		const missingResult = await classify();
+		expect(missingResult.stopReason).toBe("error");
+		expect(missingResult.errorMessage).toContain("not an available classifier model");
+		expect(missingResult.errorMessage).toContain("/tier arbiter <provider>/<model>");
+
+		writeTierConfig({ arbiter: { provider: "tier", model: "arbiter" } });
+		const selfResult = await classify();
+		expect(selfResult.stopReason).toBe("error");
+		expect(selfResult.errorMessage).toContain("not a physical classifier model");
+	});
+
+	it("returns a classifier error for a configured target without credentials", async () => {
+		const physical = makeClassifier("opencode-go", "jev-1.14");
+		const registry = createRegistry([physical], []);
+		const ctx = createContext(registry, createUi().ui, false);
+		const { provider, emit } = await loadExtension({
+			withConfig: { arbiter: { provider: "opencode-go", model: "jev-1.14" } },
+		});
+		await emit("session_start", { type: "session_start", reason: "resume" }, ctx);
+
+		const result = (await provider().classify(provider().getAllModels()[0]!, arbiterContext)) as {
+			stopReason?: string;
+			errorMessage?: string;
+		};
+
+		expect(result.stopReason).toBe("error");
+		expect(result.errorMessage).toContain("no credentials");
+		expect(result.errorMessage).toMatch(/\/login/);
+	});
+
+	it("wraps unexpected classify forwarding errors in a classifier error result", async () => {
+		const physical = makeClassifier("opencode-go", "jev-1.14");
+		const registry = createRegistry([physical], undefined, () => {
+			throw new Error("classifier exploded");
+		});
+		const ctx = createContext(registry, createUi().ui, false);
+		const { provider, emit } = await loadExtension({
+			withConfig: { arbiter: { provider: "opencode-go", model: "jev-1.14" } },
+		});
+		await emit("session_start", { type: "session_start", reason: "resume" }, ctx);
+
+		const result = (await provider().classify(provider().getAllModels()[0]!, arbiterContext)) as {
+			stopReason?: string;
+			errorMessage?: string;
+			answers?: Record<string, unknown>;
+		};
+
+		expect(result.stopReason).toBe("error");
+		expect(result.answers).toEqual({});
+		expect(result.errorMessage).toBe("classifier exploded");
+	});
+});
+
+describe("arbiter command and UI", () => {
+	it("sets arbiter from the CLI after classifier validation", async () => {
+		const physical = makeClassifier("opencode-go", "jev-1.14");
+		const registry = createRegistry([physical]);
+		const { ui, notifications } = createUi();
+		const ctx = createContext(registry, ui, false);
+		const { command } = await loadExtension();
+
+		await command.handler("arbiter opencode-go/jev-1.14", ctx);
+
+		expect(readTierConfig()).toEqual({ arbiter: { provider: "opencode-go", model: "jev-1.14" } });
+		expect(notifications[0]?.level).toBe("info");
+		expect(notifications[0]?.message).toContain("tier/arbiter → opencode-go/jev-1.14");
+	});
+
+	it("rejects chat, virtual, missing, and thinking-level arbiter targets", async () => {
+		const chat = makeModel("openai-codex", "gpt-6.3-astra");
+		const physical = makeClassifier("opencode-go", "jev-1.14");
+		const self = makeClassifier("tier", "arbiter");
+		const registry = createRegistry([chat, physical, self]);
+		const { ui, notifications } = createUi();
+		const ctx = createContext(registry, ui, false);
+		const { command } = await loadExtension();
+
+		await command.handler("arbiter openai-codex/gpt-6.3-astra", ctx);
+		await command.handler("arbiter ghost/missing", ctx);
+		await command.handler("arbiter tier/arbiter", ctx);
+		await command.handler("arbiter opencode-go/jev-1.14:high", ctx);
+		await command.handler("arbiter", ctx);
+
+		expect(readTierConfig()).toEqual({});
+		expect(notifications.map((n) => n.level)).toEqual(["warning", "warning", "warning", "warning", "info"]);
+		expect(notifications[0]?.message).toContain("chat model, not a classifier model");
+		expect(notifications[1]?.message).toContain("not an available classifier model");
+		expect(notifications[2]?.message).toContain("only accepts a physical classifier model");
+		expect(notifications[3]?.message).toContain("takes no thinking level");
+		expect(notifications[4]?.message).toContain("Usage: /tier arbiter <provider>/<model>");
+	});
+
+	it("rejects a classifier model for chat tiers from the CLI", async () => {
+		const chat = makeModel("openai-codex", "gpt-6.3-astra");
+		const physical = makeClassifier("opencode-go", "jev-1.14");
+		const registry = createRegistry([chat, physical]);
+		const { ui, notifications } = createUi();
+		const ctx = createContext(registry, ui, false);
+		const { command } = await loadExtension();
+
+		await command.handler("medius opencode-go/jev-1.14", ctx);
+		await command.handler("medius opencode-go/jev-1.14:high", ctx);
+
+		expect(readTierConfig()).toEqual({});
+		expect(notifications.map((n) => n.level)).toEqual(["warning", "warning"]);
+		expect(notifications[0]?.message).toContain("classifier model, not a chat model");
+		expect(notifications[1]?.message).toContain("classifier model, not a chat model");
+	});
+
+	it("rejects a manually configured classifier target for a chat tier at route time", async () => {
+		const physical = makeClassifier("opencode-go", "jev-1.14");
+		const registry = createRegistry([physical]);
+		const ctx = createContext(registry, createUi().ui, false);
+		const { tiers } = await loadExtension({
+			withConfig: { maximus: { provider: "opencode-go", model: "jev-1.14" } },
+		});
+
+		await expect(async () => tiers.get("maximus")!.route(routeRequest("medium"), ctx)).rejects.toThrow(
+			/classifier model, not an available physical chat model/,
+		);
+	});
+
+	it("clears arbiter with clear and none while preserving chat tiers", async () => {
+		const registry = createRegistry([]);
+		for (const clearWord of ["clear", "none"]) {
+			const { ui, notifications } = createUi();
+			const ctx = createContext(registry, ui, false);
+			const { command, provider } = await loadExtension({
+				withConfig: {
+					maximus: { provider: "p", model: "m" },
+					arbiter: { provider: "opencode-go", model: "jev-1.14" },
+				},
+			});
+			await command.handler(`arbiter ${clearWord}`, ctx);
+
+			expect(readTierConfig()).toEqual({ maximus: { provider: "p", model: "m" } });
+			expect(notifications[0]?.level).toBe("info");
+			expect(notifications[0]?.message).toContain("tier/arbiter cleared");
+			expect(provider().filterAllModels!(provider().getAllModels())).toEqual([]);
+		}
+	});
+
+	it("lists configured arbiter in the non-interactive tier output", async () => {
+		const registry = createRegistry([]);
+		const { ui, notifications } = createUi();
+		const ctx = createContext(registry, ui, false);
+		const { command } = await loadExtension({
+			withConfig: {
+				maximus: { provider: "p", model: "m", thinkingLevel: "high" },
+				arbiter: { provider: "opencode-go", model: "jev-1.14" },
+			},
+		});
+
+		await command.handler("", ctx);
+
+		expect(notifications[0]?.message).toContain("maximus: p/m:high");
+		expect(notifications[0]?.message).toContain("arbiter: opencode-go/jev-1.14");
+	});
+
+	it("opens a classifier picker for arbiter, saves without a thinking page, and returns to the tier page", async () => {
+		const physical = makeClassifier("opencode-go", "jev-1.14");
+		const other = makeClassifier("typesafe", "jev-latest", { input: ["text", "image"] });
+		const self = makeClassifier("tier", "arbiter");
+		const registry = createRegistry([physical, other, self]);
+		const { ui, selects, notifications } = createUi([
+			"arbiter → (not set)",
+			"opencode-go/jev-1.14",
+			undefined,
+		]);
+		const ctx = createContext(registry, ui, true);
+		const { command, provider } = await loadExtension();
+
+		await command.handler("", ctx);
+
+		expect(selects.map((select) => select.title)).toEqual([
+			"Tier models — select a tier to change",
+			"Classifier model for tier/arbiter",
+			"Tier models — select a tier to change",
+		]);
+		expect(selects[0]?.options).toEqual([
+			"maximus → (not set)",
+			"medius → (not set)",
+			"minimus → (not set)",
+			"arbiter → (not set)",
+		]);
+		expect(selects[1]?.options).toEqual([
+			"(none — leave empty)",
+			"opencode-go/jev-1.14",
+			"typesafe/jev-latest",
+		]);
+		expect(selects[2]?.options[3]).toBe("arbiter → opencode-go/jev-1.14");
+		expect(ui.custom).not.toHaveBeenCalled();
+		expect(notifications).toHaveLength(1);
+		expect(notifications[0]?.message).toContain("tier/arbiter → opencode-go/jev-1.14");
+		expect(readTierConfig()).toEqual({ arbiter: { provider: "opencode-go", model: "jev-1.14" } });
+		expect(provider().filterAllModels!(provider().getAllModels())).toHaveLength(1);
+	});
+
+	it("clears arbiter from the picker with the none option", async () => {
+		const physical = makeClassifier("opencode-go", "jev-1.14");
+		const registry = createRegistry([physical]);
+		const { ui, selects, notifications } = createUi([
+			"arbiter → opencode-go/jev-1.14",
+			"(none — leave empty)",
+			undefined,
+		]);
+		const ctx = createContext(registry, ui, true);
+		const { command, provider } = await loadExtension({
+			withConfig: {
+				maximus: { provider: "p", model: "m" },
+				arbiter: { provider: "opencode-go", model: "jev-1.14" },
+			},
+		});
+
+		await command.handler("", ctx);
+
+		expect(selects[0]?.options[3]).toBe("arbiter → opencode-go/jev-1.14");
+		expect(selects[1]?.options).toEqual(["(none — leave empty)", "opencode-go/jev-1.14"]);
+		expect(selects[2]?.options[3]).toBe("arbiter → (not set)");
+		expect(notifications[0]?.message).toContain("tier/arbiter cleared");
+		expect(readTierConfig()).toEqual({ maximus: { provider: "p", model: "m" } });
+		expect(provider().filterAllModels!(provider().getAllModels())).toEqual([]);
+	});
+
+	it("returns to the tier page when Esc is pressed on the arbiter classifier picker", async () => {
+		const physical = makeClassifier("opencode-go", "jev-1.14");
+		const registry = createRegistry([physical]);
+		const { ui, selects, notifications } = createUi([
+			"arbiter → (not set)",
+			undefined,
+			undefined,
+		]);
+		const ctx = createContext(registry, ui, true);
+		const { command } = await loadExtension();
+
+		await command.handler("", ctx);
+
+		expect(selects.map((select) => select.title)).toEqual([
+			"Tier models — select a tier to change",
+			"Classifier model for tier/arbiter",
+			"Tier models — select a tier to change",
+		]);
+		expect(ui.custom).not.toHaveBeenCalled();
+		expect(notifications).toHaveLength(0);
+		expect(readTierConfig()).toEqual({});
+	});
+});

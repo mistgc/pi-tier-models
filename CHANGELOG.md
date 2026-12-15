@@ -2,6 +2,20 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-15
+
+### Added
+
+- Decision-only classifier model `tier/arbiter` (provider `tier`, type `"classifier"`) exposed alongside the virtual chat models through a custom `tier` provider. It is reachable from `codemode` (`models.getAvailableOfType("classifier")`, `models.getModelOfType("classifier", "tier", "arbiter")`, `models.classify()`) and from extensions (`ctx.modelRegistry.classify()`), and forwards context, options, results, usage, and errors to the configured physical classifier model with the user's credentials.
+- `tier/arbiter` is never a chat model: it does not appear in `/model`, model pickers, or `pi --list-models`, and `pi --model tier/arbiter` fails.
+- Optional `arbiter: { provider, model }` config entry with no `thinkingLevel`. When unconfigured or cleared, `tier/arbiter` is not listed as available and classify calls return a clear `classifierErrorResult` telling the user to run `/tier arbiter <provider>/<model>`. Chat, virtual, or missing targets are rejected in `/tier` and at classify time.
+- `/tier` UI and CLI support for `arbiter`: an available-classifier picker with a `(none — leave empty)` clear option (no thinking page), `/tier arbiter <provider>/<model>`, `/tier arbiter clear` (or `none`), and `/tier reset` clearing all four tiers.
+- Chat tiers reject classifier targets both in `/tier` and when routing.
+
+### Changed
+
+- The `/tier` tier page, non-interactive listing, and unknown-tier help now include `arbiter`; saved mappings refresh the classifier provider so availability updates immediately.
+
 ## [0.4.0] - 2026-12-15
 
 ### Changed
