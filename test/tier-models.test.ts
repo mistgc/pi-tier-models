@@ -155,6 +155,10 @@ function createRegistry(
 				...models,
 			],
 		},
+		getAvailable: () => [
+			{ provider: "tier", id: "maximus", name: "Tier maximus", api: "pi-virtual" },
+			...models.filter((m) => typeOf(m) === "chat" && authed.has(m.provider)),
+		],
 		find: (provider: string, id: string) =>
 			models.find((m) => typeOf(m) === "chat" && m.provider === provider && m.id === id),
 		findOfType: (type: string, provider: string, id: string) =>
@@ -204,8 +208,9 @@ function createContext(
 	ui: ReturnType<typeof createUi>["ui"],
 	hasUI = true,
 	model?: TestModel,
+	mode: ExtensionCommandContext["mode"] = "tui",
 ): ExtensionCommandContext {
-	return { hasUI, ui, modelRegistry: registry, ...(model ? { model } : {}) } as unknown as ExtensionCommandContext;
+	return { hasUI, mode, ui, modelRegistry: registry, ...(model ? { model } : {}) } as unknown as ExtensionCommandContext;
 }
 
 async function loadExtension(options: { withConfig?: unknown } = {}) {
@@ -651,6 +656,62 @@ describe("tier command", () => {
 		expect(ui.custom).not.toHaveBeenCalled();
 		expect(notifications).toHaveLength(0);
 		expect(readTierConfig()).toEqual({ medius: { provider: "p", model: "m" } });
+	});
+
+	it("falls back to select dialogs in RPC/Orca chat mode so the flow reaches the thinking level page", async () => {
+		const chosen = makeModel("openai-codex", "gpt-6.3-astra");
+		const other = makeModel("opencode-go", "glm-5.4");
+		const classifier = makeClassifier("typesafe", "jev-1.14");
+		const registry = createRegistry([chosen, other, classifier]);
+		const { ui, selects, notifications } = createUi([
+			"maximus → (not set)",
+			"openai-codex/gpt-6.3-astra",
+			"high",
+			undefined,
+		]);
+		const ctx = createContext(registry, ui, true, undefined, "rpc");
+		const { command } = await loadExtension();
+
+		await command.handler("", ctx);
+
+		expect(ui.custom).not.toHaveBeenCalled();
+		expect(selects.map((select) => select.title)).toEqual([
+			"Tier models — select a tier to change",
+			"Model for tier/maximus",
+			"Thinking level for tier/maximus (openai-codex/gpt-6.3-astra)",
+			"Tier models — select a tier to change",
+		]);
+		expect(selects[1]?.options).toEqual([
+			"openai-codex/gpt-6.3-astra",
+			"opencode-go/glm-5.4",
+		]);
+		expect(readTierConfig()).toEqual({
+			maximus: { provider: "openai-codex", model: "gpt-6.3-astra", thinkingLevel: "high" },
+		});
+		expect(notifications[0]?.message).toContain("tier/maximus → openai-codex/gpt-6.3-astra:high");
+	});
+
+	it("returns to the tier page when the RPC model select is cancelled", async () => {
+		const chosen = makeModel("openai-codex", "gpt-6.3-astra");
+		const registry = createRegistry([chosen]);
+		const { ui, selects, notifications } = createUi([
+			"maximus → (not set)",
+			undefined,
+			undefined,
+		]);
+		const ctx = createContext(registry, ui, true, undefined, "rpc");
+		const { command } = await loadExtension();
+
+		await command.handler("", ctx);
+
+		expect(ui.custom).not.toHaveBeenCalled();
+		expect(selects.map((select) => select.title)).toEqual([
+			"Tier models — select a tier to change",
+			"Model for tier/maximus",
+			"Tier models — select a tier to change",
+		]);
+		expect(readTierConfig()).toEqual({});
+		expect(notifications).toHaveLength(0);
 	});
 
 	it("ignores a duplicate invocation while the interactive editor is open", async () => {

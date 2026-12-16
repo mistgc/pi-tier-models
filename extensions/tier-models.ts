@@ -252,7 +252,21 @@ function filteredRuntime(ctx: ExtensionCommandContext) {
 	});
 }
 
-async function pickModel(ctx: ExtensionCommandContext, current: ChatTierTarget | undefined): Promise<{ provider: string; id: string } | undefined> {
+async function pickModel(ctx: ExtensionCommandContext, tier: ChatTier, current: ChatTierTarget | undefined): Promise<{ provider: string; id: string } | undefined> {
+	if (ctx.mode !== "tui") {
+		// RPC/chat hosts (e.g. Orca) have ctx.hasUI but no TUI: ctx.ui.custom()
+		// returns undefined immediately, so offer physical models via select().
+		const models = ctx.modelRegistry.getAvailable().filter((m) => m.provider !== PROVIDER);
+		if (models.length === 0) {
+			ctx.ui.notify(`No available physical chat models for tier/${tier}. Use /login or: /tier ${tier} <provider>/<model>`, "warning");
+			return undefined;
+		}
+		const options = models.map((m) => `${m.provider}/${m.id}`);
+		const picked = await ctx.ui.select(`Model for tier/${tier}`, options);
+		if (!picked) return undefined;
+		const model = models[options.indexOf(picked)];
+		return model ? { provider: model.provider, id: model.id } : undefined;
+	}
 	const currentModel = current && ctx.modelRegistry.find(current.provider, current.model);
 	return ctx.ui.custom<{ provider: string; id: string } | undefined>((tui, _theme, _kb, done) =>
 		new ModelSelectorComponent(
@@ -307,7 +321,7 @@ async function editTier(pi: ExtensionAPI, ctx: ExtensionCommandContext, config: 
 				continue;
 			}
 			while (true) {
-				const chosen = await pickModel(ctx, config[tier]);
+				const chosen = await pickModel(ctx, tier, config[tier]);
 				if (!chosen) break;
 				const target = await pickThinking(ctx, tier, chosen, config[tier]);
 				if (!target) continue;
