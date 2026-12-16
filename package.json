@@ -1,6 +1,6 @@
 {
   "name": "@mistgc/pi-tier-models",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "description": "Pi extension that exposes three virtual chat tier models (maximus, medius, minimus) plus a decision-only classifier tier (arbiter) routed to physical models.",
   "license": "MIT",
   "type": "module",

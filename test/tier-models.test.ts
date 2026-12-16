@@ -156,7 +156,7 @@ function createRegistry(
 			],
 		},
 		getAvailable: () => [
-			{ provider: "tier", id: "maximus", name: "Tier maximus", api: "pi-virtual" },
+			{ provider: "tier", id: "maximus", name: "Tier Maximus", api: "pi-virtual" },
 			...models.filter((m) => typeOf(m) === "chat" && authed.has(m.provider)),
 		],
 		find: (provider: string, id: string) =>
@@ -272,8 +272,12 @@ describe("tier-models registration", () => {
 			"tier/medius",
 			"tier/minimus",
 		]);
+		expect(virtualModels.map((m) => [m.id, m.name])).toEqual([
+			["maximus", "Tier Maximus"],
+			["medius", "Tier Medius"],
+			["minimus", "Tier Minimus"],
+		]);
 		for (const model of virtualModels) {
-			expect(model.name).toBe(`Tier ${model.id}`);
 			expect(model.thinkingLevels).toEqual([...LEVELS]);
 		}
 
@@ -381,7 +385,7 @@ describe("tier command", () => {
 		expect(readTierConfig()).toEqual({
 			maximus: { provider: "openai-codex", model: "gpt-6.3-astra", thinkingLevel: "high" },
 		});
-		expect(notifications[0]?.message).toContain("tier/maximus → openai-codex/gpt-6.3-astra:high");
+		expect(notifications[0]?.message).toContain("Tier Maximus → openai-codex/gpt-6.3-astra:high");
 	});
 
 	it("rejects legacy tier names with the invalid-tier message", async () => {
@@ -458,10 +462,10 @@ describe("tier command", () => {
 
 		await command.handler("", ctx);
 
-		expect(notifications[0]?.message).toContain("maximus: p/m:high");
-		expect(notifications[0]?.message).toContain("medius: (not set)");
-		expect(notifications[0]?.message).toContain("minimus: (not set)");
-		expect(notifications[0]?.message).toContain("arbiter: (not set)");
+		expect(notifications[0]?.message).toContain("Tier Maximus: p/m:high");
+		expect(notifications[0]?.message).toContain("Tier Medius: (not set)");
+		expect(notifications[0]?.message).toContain("Tier Minimus: (not set)");
+		expect(notifications[0]?.message).toContain("Tier Arbiter: (not set)");
 	});
 
 	it("offers thinking-level options matching the chosen model's supported levels", async () => {
@@ -470,7 +474,7 @@ describe("tier command", () => {
 			thinkingLevelMap: { xhigh: null, max: "max" },
 		});
 		const registry = createRegistry([chosen]);
-		const { ui, selects, notifications } = createUi(["maximus → (not set)", "medium"]);
+		const { ui, selects, notifications } = createUi(["Tier Maximus → (not set)", "medium"]);
 		selectorState.next = { provider: chosen.provider, id: chosen.id };
 		const ctx = createContext(registry, ui, true);
 		const { command } = await loadExtension();
@@ -478,15 +482,15 @@ describe("tier command", () => {
 		await command.handler("", ctx);
 
 		expect(selects[0]?.options).toEqual([
-			"maximus → (not set)",
-			"medius → (not set)",
-			"minimus → (not set)",
-			"arbiter → (not set)",
+			"Tier Maximus → (not set)",
+			"Tier Medius → (not set)",
+			"Tier Minimus → (not set)",
+			"Tier Arbiter → (not set)",
 		]);
 		const expectedLevels = getSupportedThinkingLevels(chosen as unknown as Model<Api>);
 		expect(expectedLevels).toEqual(["off", "minimal", "low", "medium", "high", "max"]);
 		expect(selects[1]?.title).toBe(
-			"Thinking level for tier/maximus (openai-codex/gpt-6.3-astra)",
+			"Thinking level for Tier Maximus (openai-codex/gpt-6.3-astra)",
 		);
 		expect(selects[1]?.options).toEqual([
 			"follow selection level ✓",
@@ -501,13 +505,13 @@ describe("tier command", () => {
 		expect(readTierConfig()).toEqual({
 			maximus: { provider: "openai-codex", model: "gpt-6.3-astra", thinkingLevel: "medium" },
 		});
-		expect(notifications[0]?.message).toContain("tier/maximus → openai-codex/gpt-6.3-astra:medium");
+		expect(notifications[0]?.message).toContain("Tier Maximus → openai-codex/gpt-6.3-astra:medium");
 	});
 
 	it("limits interactive options to off for a non-reasoning model and supports follow selection level", async () => {
 		const chosen = makeModel("opencode-go", "plain-model", { reasoning: false });
 		const registry = createRegistry([chosen]);
-		const { ui, selects } = createUi(["minimus → (not set)", "follow selection level ✓"]);
+		const { ui, selects } = createUi(["Tier Minimus → (not set)", "follow selection level ✓"]);
 		selectorState.next = { provider: chosen.provider, id: chosen.id };
 		const ctx = createContext(registry, ui, true);
 		const { command } = await loadExtension();
@@ -525,7 +529,7 @@ describe("tier command", () => {
 		const chosen = makeModel("openai-codex", "gpt-6.3-astra");
 		const registry = createRegistry([chosen]);
 		const { ui, selects, notifications } = createUi([
-			"maximus → (not set)",
+			"Tier Maximus → (not set)",
 			"high",
 			undefined,
 		]);
@@ -537,7 +541,7 @@ describe("tier command", () => {
 
 		expect(selects.map((select) => select.title)).toEqual([
 			"Tier models — select a tier to change",
-			"Thinking level for tier/maximus (openai-codex/gpt-6.3-astra)",
+			"Thinking level for Tier Maximus (openai-codex/gpt-6.3-astra)",
 			"Tier models — select a tier to change",
 		]);
 		expect(ui.custom).toHaveBeenCalledTimes(1);
@@ -551,9 +555,9 @@ describe("tier command", () => {
 		const chosen = makeModel("openai-codex", "gpt-6.3-astra");
 		const registry = createRegistry([chosen]);
 		const { ui, selects, notifications } = createUi([
-			"maximus → (not set)",
+			"Tier Maximus → (not set)",
 			"high",
-			"medius → (not set)",
+			"Tier Medius → (not set)",
 			"low",
 			undefined,
 		]);
@@ -567,16 +571,16 @@ describe("tier command", () => {
 		await command.handler("", ctx);
 
 		expect(selects[2]?.options).toEqual([
-			"maximus → openai-codex/gpt-6.3-astra:high",
-			"medius → (not set)",
-			"minimus → (not set)",
-			"arbiter → (not set)",
+			"Tier Maximus → openai-codex/gpt-6.3-astra:high",
+			"Tier Medius → (not set)",
+			"Tier Minimus → (not set)",
+			"Tier Arbiter → (not set)",
 		]);
 		expect(selects[4]?.options).toEqual([
-			"maximus → openai-codex/gpt-6.3-astra:high",
-			"medius → openai-codex/gpt-6.3-astra:low",
-			"minimus → (not set)",
-			"arbiter → (not set)",
+			"Tier Maximus → openai-codex/gpt-6.3-astra:high",
+			"Tier Medius → openai-codex/gpt-6.3-astra:low",
+			"Tier Minimus → (not set)",
+			"Tier Arbiter → (not set)",
 		]);
 		expect(ui.custom).toHaveBeenCalledTimes(2);
 		expect(notifications).toHaveLength(2);
@@ -590,8 +594,8 @@ describe("tier command", () => {
 		const chosen = makeModel("openai-codex", "gpt-6.3-astra");
 		const registry = createRegistry([chosen]);
 		const { ui, selects, notifications } = createUi([
-			"maximus → (not set)",
-			"minimus → (not set)",
+			"Tier Maximus → (not set)",
+			"Tier Minimus → (not set)",
 			"high",
 			undefined,
 		]);
@@ -604,7 +608,7 @@ describe("tier command", () => {
 		expect(selects.map((select) => select.title)).toEqual([
 			"Tier models — select a tier to change",
 			"Tier models — select a tier to change",
-			"Thinking level for tier/minimus (openai-codex/gpt-6.3-astra)",
+			"Thinking level for Tier Minimus (openai-codex/gpt-6.3-astra)",
 			"Tier models — select a tier to change",
 		]);
 		expect(ui.custom).toHaveBeenCalledTimes(2);
@@ -618,7 +622,7 @@ describe("tier command", () => {
 		const chosen = makeModel("openai-codex", "gpt-6.3-astra");
 		const registry = createRegistry([chosen]);
 		const { ui, selects, notifications } = createUi([
-			"maximus → (not set)",
+			"Tier Maximus → (not set)",
 			undefined,
 			"high",
 			undefined,
@@ -631,8 +635,8 @@ describe("tier command", () => {
 
 		expect(selects.map((select) => select.title)).toEqual([
 			"Tier models — select a tier to change",
-			"Thinking level for tier/maximus (openai-codex/gpt-6.3-astra)",
-			"Thinking level for tier/maximus (openai-codex/gpt-6.3-astra)",
+			"Thinking level for Tier Maximus (openai-codex/gpt-6.3-astra)",
+			"Thinking level for Tier Maximus (openai-codex/gpt-6.3-astra)",
 			"Tier models — select a tier to change",
 		]);
 		expect(ui.custom).toHaveBeenCalledTimes(2);
@@ -664,7 +668,7 @@ describe("tier command", () => {
 		const classifier = makeClassifier("typesafe", "jev-1.14");
 		const registry = createRegistry([chosen, other, classifier]);
 		const { ui, selects, notifications } = createUi([
-			"maximus → (not set)",
+			"Tier Maximus → (not set)",
 			"openai-codex/gpt-6.3-astra",
 			"high",
 			undefined,
@@ -677,8 +681,8 @@ describe("tier command", () => {
 		expect(ui.custom).not.toHaveBeenCalled();
 		expect(selects.map((select) => select.title)).toEqual([
 			"Tier models — select a tier to change",
-			"Model for tier/maximus",
-			"Thinking level for tier/maximus (openai-codex/gpt-6.3-astra)",
+			"Model for Tier Maximus",
+			"Thinking level for Tier Maximus (openai-codex/gpt-6.3-astra)",
 			"Tier models — select a tier to change",
 		]);
 		expect(selects[1]?.options).toEqual([
@@ -688,14 +692,14 @@ describe("tier command", () => {
 		expect(readTierConfig()).toEqual({
 			maximus: { provider: "openai-codex", model: "gpt-6.3-astra", thinkingLevel: "high" },
 		});
-		expect(notifications[0]?.message).toContain("tier/maximus → openai-codex/gpt-6.3-astra:high");
+		expect(notifications[0]?.message).toContain("Tier Maximus → openai-codex/gpt-6.3-astra:high");
 	});
 
 	it("pages RPC model choices so every select stays within Orca's 64-option limit", async () => {
 		const models = Array.from({ length: 70 }, (_, i) => makeModel("p", `m${String(i).padStart(2, "0")}`));
 		const registry = createRegistry(models);
 		const { ui, selects, notifications } = createUi([
-			"maximus → (not set)",
+			"Tier Maximus → (not set)",
 			"Next page ›",
 			"p/m65",
 			"high",
@@ -709,9 +713,9 @@ describe("tier command", () => {
 		expect(ui.custom).not.toHaveBeenCalled();
 		expect(selects.map((select) => select.title)).toEqual([
 			"Tier models — select a tier to change",
-			"Model for tier/maximus (page 1/2, models 1–50 of 70)",
-			"Model for tier/maximus (page 2/2, models 51–70 of 70)",
-			"Thinking level for tier/maximus (p/m65)",
+			"Model for Tier Maximus (page 1/2, models 1–50 of 70)",
+			"Model for Tier Maximus (page 2/2, models 51–70 of 70)",
+			"Thinking level for Tier Maximus (p/m65)",
 			"Tier models — select a tier to change",
 		]);
 		for (const select of selects) expect(select.options.length).toBeLessThanOrEqual(64);
@@ -726,14 +730,14 @@ describe("tier command", () => {
 		expect(readTierConfig()).toEqual({
 			maximus: { provider: "p", model: "m65", thinkingLevel: "high" },
 		});
-		expect(notifications[0]?.message).toContain("tier/maximus → p/m65:high");
+		expect(notifications[0]?.message).toContain("Tier Maximus → p/m65:high");
 	});
 
 	it("returns to the tier page when the RPC model select is cancelled", async () => {
 		const chosen = makeModel("openai-codex", "gpt-6.3-astra");
 		const registry = createRegistry([chosen]);
 		const { ui, selects, notifications } = createUi([
-			"maximus → (not set)",
+			"Tier Maximus → (not set)",
 			undefined,
 			undefined,
 		]);
@@ -745,7 +749,7 @@ describe("tier command", () => {
 		expect(ui.custom).not.toHaveBeenCalled();
 		expect(selects.map((select) => select.title)).toEqual([
 			"Tier models — select a tier to change",
-			"Model for tier/maximus",
+			"Model for Tier Maximus",
 			"Tier models — select a tier to change",
 		]);
 		expect(readTierConfig()).toEqual({});
@@ -780,12 +784,12 @@ describe("tier command", () => {
 
 		const first = command.handler("", ctx);
 		const duplicate = command.handler("", ctx);
-		releaseTier("maximus → (not set)");
+		releaseTier("Tier Maximus → (not set)");
 		await Promise.all([first, duplicate]);
 
 		expect(selects).toEqual([
 			"Tier models — select a tier to change",
-			"Thinking level for tier/maximus (openai-codex/gpt-6.3-astra)",
+			"Thinking level for Tier Maximus (openai-codex/gpt-6.3-astra)",
 			"Tier models — select a tier to change",
 		]);
 		expect(ui.custom).toHaveBeenCalledTimes(1);
@@ -962,6 +966,9 @@ describe("tier/arbiter classifier provider", () => {
 		expect(tierProvider.getModels()).toEqual([]);
 		expect(tierProvider.getAllModels().map((m) => `${m.provider}/${m.id}:${m.type}`)).toEqual([
 			"tier/arbiter:classifier",
+		]);
+		expect(tierProvider.getAllModels().map((m) => [m.id, m.name])).toEqual([
+			["arbiter", "Tier Arbiter"],
 		]);
 		expect(tierProvider.filterAllModels!(tierProvider.getAllModels())).toEqual([]);
 	});
@@ -1152,7 +1159,7 @@ describe("arbiter command and UI", () => {
 
 		expect(readTierConfig()).toEqual({ arbiter: { provider: "opencode-go", model: "jev-1.14" } });
 		expect(notifications[0]?.level).toBe("info");
-		expect(notifications[0]?.message).toContain("tier/arbiter → opencode-go/jev-1.14");
+		expect(notifications[0]?.message).toContain("Tier Arbiter → opencode-go/jev-1.14");
 	});
 
 	it("rejects chat, virtual, missing, and thinking-level arbiter targets", async () => {
@@ -1224,7 +1231,7 @@ describe("arbiter command and UI", () => {
 
 			expect(readTierConfig()).toEqual({ maximus: { provider: "p", model: "m" } });
 			expect(notifications[0]?.level).toBe("info");
-			expect(notifications[0]?.message).toContain("tier/arbiter cleared");
+			expect(notifications[0]?.message).toContain("Tier Arbiter cleared");
 			expect(provider().filterAllModels!(provider().getAllModels())).toEqual([]);
 		}
 	});
@@ -1242,8 +1249,8 @@ describe("arbiter command and UI", () => {
 
 		await command.handler("", ctx);
 
-		expect(notifications[0]?.message).toContain("maximus: p/m:high");
-		expect(notifications[0]?.message).toContain("arbiter: opencode-go/jev-1.14");
+		expect(notifications[0]?.message).toContain("Tier Maximus: p/m:high");
+		expect(notifications[0]?.message).toContain("Tier Arbiter: opencode-go/jev-1.14");
 	});
 
 	it("opens a classifier picker for arbiter, saves without a thinking page, and returns to the tier page", async () => {
@@ -1252,7 +1259,7 @@ describe("arbiter command and UI", () => {
 		const self = makeClassifier("tier", "arbiter");
 		const registry = createRegistry([physical, other, self]);
 		const { ui, selects, notifications } = createUi([
-			"arbiter → (not set)",
+			"Tier Arbiter → (not set)",
 			"opencode-go/jev-1.14",
 			undefined,
 		]);
@@ -1263,24 +1270,24 @@ describe("arbiter command and UI", () => {
 
 		expect(selects.map((select) => select.title)).toEqual([
 			"Tier models — select a tier to change",
-			"Classifier model for tier/arbiter",
+			"Classifier model for Tier Arbiter",
 			"Tier models — select a tier to change",
 		]);
 		expect(selects[0]?.options).toEqual([
-			"maximus → (not set)",
-			"medius → (not set)",
-			"minimus → (not set)",
-			"arbiter → (not set)",
+			"Tier Maximus → (not set)",
+			"Tier Medius → (not set)",
+			"Tier Minimus → (not set)",
+			"Tier Arbiter → (not set)",
 		]);
 		expect(selects[1]?.options).toEqual([
 			"(none — leave empty)",
 			"opencode-go/jev-1.14",
 			"typesafe/jev-latest",
 		]);
-		expect(selects[2]?.options[3]).toBe("arbiter → opencode-go/jev-1.14");
+		expect(selects[2]?.options[3]).toBe("Tier Arbiter → opencode-go/jev-1.14");
 		expect(ui.custom).not.toHaveBeenCalled();
 		expect(notifications).toHaveLength(1);
-		expect(notifications[0]?.message).toContain("tier/arbiter → opencode-go/jev-1.14");
+		expect(notifications[0]?.message).toContain("Tier Arbiter → opencode-go/jev-1.14");
 		expect(readTierConfig()).toEqual({ arbiter: { provider: "opencode-go", model: "jev-1.14" } });
 		expect(provider().filterAllModels!(provider().getAllModels())).toHaveLength(1);
 	});
@@ -1289,7 +1296,7 @@ describe("arbiter command and UI", () => {
 		const physical = makeClassifier("opencode-go", "jev-1.14");
 		const registry = createRegistry([physical]);
 		const { ui, selects, notifications } = createUi([
-			"arbiter → opencode-go/jev-1.14",
+			"Tier Arbiter → opencode-go/jev-1.14",
 			"(none — leave empty)",
 			undefined,
 		]);
@@ -1303,10 +1310,10 @@ describe("arbiter command and UI", () => {
 
 		await command.handler("", ctx);
 
-		expect(selects[0]?.options[3]).toBe("arbiter → opencode-go/jev-1.14");
+		expect(selects[0]?.options[3]).toBe("Tier Arbiter → opencode-go/jev-1.14");
 		expect(selects[1]?.options).toEqual(["(none — leave empty)", "opencode-go/jev-1.14"]);
-		expect(selects[2]?.options[3]).toBe("arbiter → (not set)");
-		expect(notifications[0]?.message).toContain("tier/arbiter cleared");
+		expect(selects[2]?.options[3]).toBe("Tier Arbiter → (not set)");
+		expect(notifications[0]?.message).toContain("Tier Arbiter cleared");
 		expect(readTierConfig()).toEqual({ maximus: { provider: "p", model: "m" } });
 		expect(provider().filterAllModels!(provider().getAllModels())).toEqual([]);
 	});
@@ -1315,7 +1322,7 @@ describe("arbiter command and UI", () => {
 		const physical = makeClassifier("opencode-go", "jev-1.14");
 		const registry = createRegistry([physical]);
 		const { ui, selects, notifications } = createUi([
-			"arbiter → (not set)",
+			"Tier Arbiter → (not set)",
 			undefined,
 			undefined,
 		]);
@@ -1326,7 +1333,7 @@ describe("arbiter command and UI", () => {
 
 		expect(selects.map((select) => select.title)).toEqual([
 			"Tier models — select a tier to change",
-			"Classifier model for tier/arbiter",
+			"Classifier model for Tier Arbiter",
 			"Tier models — select a tier to change",
 		]);
 		expect(ui.custom).not.toHaveBeenCalled();

@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.4] - 2026-12-17
+
+### Fixed
+
+- Capitalized the four tier display names to Tier Maximus, Tier Medius, Tier Minimus, and Tier Arbiter in model metadata and `/tier` human-facing labels (selection rows, model and thinking picker titles, non-interactive listing, and save/clear/availability feedback) for both TUI and RPC modes. Lowercase provider and model IDs (`tier/maximus`, etc.), config keys, CLI syntax, routing, and Arbiter's optional decision-only classifier behavior are unchanged.
+
 ## [0.5.3] - 2026-12-16
 
 ### Fixed

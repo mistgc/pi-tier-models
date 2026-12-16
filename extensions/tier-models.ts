@@ -40,6 +40,13 @@ const ARBITER = "arbiter" as const;
 const TIERS = [...CHAT_TIERS, ARBITER] as const;
 type ChatTier = (typeof CHAT_TIERS)[number];
 type Tier = (typeof TIERS)[number];
+const TIER_LABELS: Record<Tier, string> = {
+	maximus: "Tier Maximus",
+	medius: "Tier Medius",
+	minimus: "Tier Minimus",
+	arbiter: "Tier Arbiter",
+};
+const tierLabel = (tier: Tier): string => TIER_LABELS[tier];
 const LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 type Level = (typeof LEVELS)[number];
 
@@ -108,7 +115,7 @@ function registerVirtualModels(pi: ExtensionAPI, registry?: ExtensionContext["mo
 		pi.registerVirtualModel({
 			provider: PROVIDER,
 			id: tier,
-			name: `Tier ${tier}`,
+			name: tierLabel(tier),
 			thinkingLevels: supportedLevels(config[tier], registry),
 			route(request, ctx) {
 				const target = readConfig()[tier];
@@ -131,7 +138,7 @@ function arbiterModel(): ClassifierModel<ClassifierApi> {
 	return {
 		type: "classifier",
 		id: ARBITER,
-		name: "Tier arbiter",
+		name: tierLabel(ARBITER),
 		api: ARBITER_API,
 		provider: PROVIDER,
 		baseUrl: TIER_BASE_URL,
@@ -226,7 +233,7 @@ function saveTier(pi: ExtensionAPI, ctx: ExtensionCommandContext, config: TierCo
 	writeConfig(config);
 	refreshTierModels(pi, ctx.modelRegistry);
 	const level = target.thinkingLevel ? `:${target.thinkingLevel}` : suffix;
-	ctx.ui.notify(`tier/${tier} → ${target.provider}/${target.model}${level} (saved to ${CONFIG_PATH})`, "info");
+	ctx.ui.notify(`${tierLabel(tier)} → ${target.provider}/${target.model}${level} (saved to ${CONFIG_PATH})`, "info");
 }
 
 function saveArbiter(pi: ExtensionAPI, ctx: ExtensionCommandContext, config: TierConfig, target: ArbiterTarget | undefined): void {
@@ -234,7 +241,7 @@ function saveArbiter(pi: ExtensionAPI, ctx: ExtensionCommandContext, config: Tie
 	else delete config.arbiter;
 	writeConfig(config);
 	refreshTierModels(pi, ctx.modelRegistry);
-	const message = target ? `tier/arbiter → ${target.provider}/${target.model}` : "tier/arbiter cleared";
+	const message = target ? `${tierLabel(ARBITER)} → ${target.provider}/${target.model}` : `${tierLabel(ARBITER)} cleared`;
 	ctx.ui.notify(`${message} (saved to ${CONFIG_PATH})`, "info");
 }
 
@@ -269,7 +276,7 @@ async function pickModel(ctx: ExtensionCommandContext, tier: ChatTier, current: 
 				return a.provider.localeCompare(b.provider) || a.id.localeCompare(b.id);
 			});
 		if (models.length === 0) {
-			ctx.ui.notify(`No available physical chat models for tier/${tier}. Use /login or: /tier ${tier} <provider>/<model>`, "warning");
+			ctx.ui.notify(`No available physical chat models for ${tierLabel(tier)}. Use /login or: /tier ${tier} <provider>/<model>`, "warning");
 			return undefined;
 		}
 		const pageCount = Math.ceil(models.length / RPC_MODEL_PAGE_SIZE);
@@ -283,8 +290,8 @@ async function pickModel(ctx: ExtensionCommandContext, tier: ChatTier, current: 
 			if (page > 0) options.push(prevLabel);
 			if (page < pageCount - 1) options.push(nextLabel);
 			const title = pageCount > 1
-				? `Model for tier/${tier} (page ${page + 1}/${pageCount}, models ${start + 1}–${start + pageModels.length} of ${models.length})`
-				: `Model for tier/${tier}`;
+				? `Model for ${tierLabel(tier)} (page ${page + 1}/${pageCount}, models ${start + 1}–${start + pageModels.length} of ${models.length})`
+				: `Model for ${tierLabel(tier)}`;
 			const picked = await ctx.ui.select(title, options);
 			if (!picked) return undefined;
 			if (picked === prevLabel) {
@@ -320,7 +327,7 @@ async function pickThinking(
 		`follow selection level${current?.thinkingLevel ? "" : " ✓"}`,
 		...supported.map((level) => level + (current?.thinkingLevel === level ? " ✓" : "")),
 	];
-	const picked = await ctx.ui.select(`Thinking level for tier/${tier} (${chosen.provider}/${chosen.id})`, options);
+	const picked = await ctx.ui.select(`Thinking level for ${tierLabel(tier)} (${chosen.provider}/${chosen.id})`, options);
 	if (!picked) return undefined;
 	const index = options.indexOf(picked);
 	return { provider: chosen.provider, model: chosen.id, ...(index > 0 ? { thinkingLevel: supported[index - 1] } : {}) };
@@ -334,14 +341,14 @@ async function editTier(pi: ExtensionAPI, ctx: ExtensionCommandContext, config: 
 	editing = true;
 	try {
 		while (true) {
-			const options = TIERS.map((tier) => `${tier} → ${formatTarget(config[tier])}`);
+			const options = TIERS.map((tier) => `${tierLabel(tier)} → ${formatTarget(config[tier])}`);
 			const picked = await ctx.ui.select("Tier models — select a tier to change", options);
 			const tier = picked ? TIERS[options.indexOf(picked)] : undefined;
 			if (!tier) return;
 			if (tier === ARBITER) {
 				const candidates = (await ctx.modelRegistry.getAvailableOfType("classifier")).filter((m) => m.provider !== PROVIDER);
 				const arbiterOptions = [ARBITER_NONE_LABEL, ...candidates.map((m) => `${m.provider}/${m.id}`)];
-				const choice = await ctx.ui.select(`Classifier model for tier/arbiter`, arbiterOptions);
+				const choice = await ctx.ui.select(`Classifier model for ${tierLabel(ARBITER)}`, arbiterOptions);
 				if (choice === undefined) continue;
 				const index = arbiterOptions.indexOf(choice);
 				if (index < 0) continue;
@@ -394,7 +401,7 @@ export default function (pi: ExtensionAPI) {
 			const config = readConfig();
 			const [tierArg, spec] = args.trim().split(/\s+/).filter(Boolean);
 			if (!tierArg) {
-				const lines = TIERS.map((t) => `  ${t}: ${formatTarget(config[t])}`);
+				const lines = TIERS.map((t) => `  ${tierLabel(t)}: ${formatTarget(config[t])}`);
 				if (!ctx.hasUI) return ctx.ui.notify(`Tier models (${CONFIG_PATH})\n${lines.join("\n")}`, "info");
 				return editTier(pi, ctx, config);
 			}
