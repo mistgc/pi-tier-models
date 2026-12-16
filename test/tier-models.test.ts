@@ -691,6 +691,44 @@ describe("tier command", () => {
 		expect(notifications[0]?.message).toContain("tier/maximus → openai-codex/gpt-6.3-astra:high");
 	});
 
+	it("pages RPC model choices so every select stays within Orca's 64-option limit", async () => {
+		const models = Array.from({ length: 70 }, (_, i) => makeModel("p", `m${String(i).padStart(2, "0")}`));
+		const registry = createRegistry(models);
+		const { ui, selects, notifications } = createUi([
+			"maximus → (not set)",
+			"Next page ›",
+			"p/m65",
+			"high",
+			undefined,
+		]);
+		const ctx = createContext(registry, ui, true, undefined, "rpc");
+		const { command } = await loadExtension();
+
+		await command.handler("", ctx);
+
+		expect(ui.custom).not.toHaveBeenCalled();
+		expect(selects.map((select) => select.title)).toEqual([
+			"Tier models — select a tier to change",
+			"Model for tier/maximus (page 1/2, models 1–50 of 70)",
+			"Model for tier/maximus (page 2/2, models 51–70 of 70)",
+			"Thinking level for tier/maximus (p/m65)",
+			"Tier models — select a tier to change",
+		]);
+		for (const select of selects) expect(select.options.length).toBeLessThanOrEqual(64);
+		expect(selects[1]?.options).toHaveLength(51);
+		expect(selects[1]?.options[0]).toBe("p/m00");
+		expect(selects[1]?.options.at(-2)).toBe("p/m49");
+		expect(selects[1]?.options.at(-1)).toBe("Next page ›");
+		expect(selects[2]?.options).toHaveLength(21);
+		expect(selects[2]?.options[0]).toBe("p/m50");
+		expect(selects[2]?.options).toContain("p/m65");
+		expect(selects[2]?.options.at(-1)).toBe("‹ Previous page");
+		expect(readTierConfig()).toEqual({
+			maximus: { provider: "p", model: "m65", thinkingLevel: "high" },
+		});
+		expect(notifications[0]?.message).toContain("tier/maximus → p/m65:high");
+	});
+
 	it("returns to the tier page when the RPC model select is cancelled", async () => {
 		const chosen = makeModel("openai-codex", "gpt-6.3-astra");
 		const registry = createRegistry([chosen]);

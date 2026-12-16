@@ -252,20 +252,52 @@ function filteredRuntime(ctx: ExtensionCommandContext) {
 	});
 }
 
+const RPC_MODEL_PAGE_SIZE = 50;
+
 async function pickModel(ctx: ExtensionCommandContext, tier: ChatTier, current: ChatTierTarget | undefined): Promise<{ provider: string; id: string } | undefined> {
 	if (ctx.mode !== "tui") {
 		// RPC/chat hosts (e.g. Orca) have ctx.hasUI but no TUI: ctx.ui.custom()
-		// returns undefined immediately, so offer physical models via select().
-		const models = ctx.modelRegistry.getAvailable().filter((m) => m.provider !== PROVIDER);
+		// returns undefined immediately. Orca also rejects select() requests with
+		// more than 64 options, so page the catalog instead of sending it all at once.
+		const models = ctx.modelRegistry
+			.getAvailable()
+			.filter((m) => m.provider !== PROVIDER)
+			.sort((a, b) => {
+				const aCurrent = current?.provider === a.provider && current.model === a.id;
+				const bCurrent = current?.provider === b.provider && current.model === b.id;
+				if (aCurrent !== bCurrent) return aCurrent ? -1 : 1;
+				return a.provider.localeCompare(b.provider) || a.id.localeCompare(b.id);
+			});
 		if (models.length === 0) {
 			ctx.ui.notify(`No available physical chat models for tier/${tier}. Use /login or: /tier ${tier} <provider>/<model>`, "warning");
 			return undefined;
 		}
-		const options = models.map((m) => `${m.provider}/${m.id}`);
-		const picked = await ctx.ui.select(`Model for tier/${tier}`, options);
-		if (!picked) return undefined;
-		const model = models[options.indexOf(picked)];
-		return model ? { provider: model.provider, id: model.id } : undefined;
+		const pageCount = Math.ceil(models.length / RPC_MODEL_PAGE_SIZE);
+		const prevLabel = "‹ Previous page";
+		const nextLabel = "Next page ›";
+		let page = 0;
+		while (true) {
+			const start = page * RPC_MODEL_PAGE_SIZE;
+			const pageModels = models.slice(start, start + RPC_MODEL_PAGE_SIZE);
+			const options = pageModels.map((m) => `${m.provider}/${m.id}`);
+			if (page > 0) options.push(prevLabel);
+			if (page < pageCount - 1) options.push(nextLabel);
+			const title = pageCount > 1
+				? `Model for tier/${tier} (page ${page + 1}/${pageCount}, models ${start + 1}–${start + pageModels.length} of ${models.length})`
+				: `Model for tier/${tier}`;
+			const picked = await ctx.ui.select(title, options);
+			if (!picked) return undefined;
+			if (picked === prevLabel) {
+				page = Math.max(0, page - 1);
+				continue;
+			}
+			if (picked === nextLabel) {
+				page = Math.min(pageCount - 1, page + 1);
+				continue;
+			}
+			const model = pageModels[options.indexOf(picked)];
+			return model ? { provider: model.provider, id: model.id } : undefined;
+		}
 	}
 	const currentModel = current && ctx.modelRegistry.find(current.provider, current.model);
 	return ctx.ui.custom<{ provider: string; id: string } | undefined>((tui, _theme, _kb, done) =>

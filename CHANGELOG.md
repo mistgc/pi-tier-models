@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.3] - 2026-12-16
+
+### Fixed
+
+- `/tier` chat-tier model selection in Orca's RPC chat now pages the physical model catalog into chunks of 50 under Orca's 64-option `select` request limit. The previous single request could contain 144 options, which Orca's extension UI schema rejected as invalid and cancelled immediately, looping back to the tier page before maximus/medius/minimus could reach thinking-level selection. Added a regression test for pagination and option limits, and verified the real Pi RPC flow reaches the thinking-level page.
+
 ## [0.5.2] - 2026-12-16
 
 ### Fixed
