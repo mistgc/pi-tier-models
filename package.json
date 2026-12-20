@@ -25,7 +25,8 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "bench:cache": "node --experimental-strip-types benchmarks/cache-benchmark.ts"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",
