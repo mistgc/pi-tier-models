@@ -269,7 +269,7 @@ function userMessage(text: string, timestamp = 1) {
 	return { role: "user", content: text, timestamp };
 }
 
-function autoRouteRequest(overrides: Record<string, unknown> = {}) {
+function automatusRouteRequest(overrides: Record<string, unknown> = {}) {
 	return {
 		thinkingLevel: "medium",
 		reason: "user",
@@ -292,17 +292,17 @@ function classifierChoice(choice: string, confidence = 0.9) {
 }
 
 describe("tier-models registration", () => {
-	it("registers exactly tier/auto, tier/maximus, tier/medius, tier/minimus and starts with an empty config", async () => {
+	it("registers exactly tier/automatus, tier/maximus, tier/medius, tier/minimus and starts with an empty config", async () => {
 		const { virtualModels } = await loadExtension();
 
 		expect(virtualModels.map((m) => `${m.provider}/${m.id}`)).toEqual([
-			"tier/auto",
+			"tier/automatus",
 			"tier/maximus",
 			"tier/medius",
 			"tier/minimus",
 		]);
 		expect(virtualModels.map((m) => [m.id, m.name])).toEqual([
-			["auto", "Tier Auto"],
+			["automatus", "Tier Automatus"],
 			["maximus", "Tier Maximus"],
 			["medius", "Tier Medius"],
 			["minimus", "Tier Minimus"],
@@ -492,29 +492,29 @@ describe("tier command", () => {
 
 		await command.handler("", ctx);
 
-		expect(notifications[0]?.message).toContain("Tier Auto: automatic (via Tier Arbiter)");
+		expect(notifications[0]?.message).toContain("Tier Automatus: automatic (via Tier Arbiter)");
 		expect(notifications[0]?.message).toContain("Tier Maximus: p/m:high");
 		expect(notifications[0]?.message).toContain("Tier Medius: (not set)");
 		expect(notifications[0]?.message).toContain("Tier Minimus: (not set)");
 		expect(notifications[0]?.message).toContain("Tier Arbiter: (not set)");
 	});
 
-	it("explains that Tier Auto is automatic when targeted by /tier", async () => {
+	it("explains that Tier Automatus is automatic when targeted by /tier", async () => {
 		const registry = createRegistry([]);
 		const { ui, notifications } = createUi();
 		const ctx = createContext(registry, ui, false);
 		const { command } = await loadExtension({ withConfig: { maximus: { provider: "p", model: "m" } } });
 
-		await command.handler("auto", ctx);
+		await command.handler("automatus", ctx);
 
 		expect(notifications[0]?.level).toBe("info");
-		expect(notifications[0]?.message).toContain("Tier Auto is automatic");
+		expect(notifications[0]?.message).toContain("Tier Automatus is automatic");
 		expect(notifications[0]?.message).toContain("Tier Arbiter");
 		expect(readTierConfig()).toEqual({ maximus: { provider: "p", model: "m" } });
 	});
 
-	it("shows Tier Auto as an informational row on the interactive tier page", async () => {
-		const { ui, selects, notifications } = createUi(["Tier Auto → automatic (via Tier Arbiter)", undefined]);
+	it("shows Tier Automatus as an informational row on the interactive tier page", async () => {
+		const { ui, selects, notifications } = createUi(["Tier Automatus → automatic (via Tier Arbiter)", undefined]);
 		const ctx = createContext(createRegistry([]), ui, true);
 		const { command } = await loadExtension();
 
@@ -524,10 +524,10 @@ describe("tier command", () => {
 			"Tier models — select a tier to change",
 			"Tier models — select a tier to change",
 		]);
-		expect(selects[0]?.options[0]).toBe("Tier Auto → automatic (via Tier Arbiter)");
+		expect(selects[0]?.options[0]).toBe("Tier Automatus → automatic (via Tier Arbiter)");
 		expect(notifications).toHaveLength(1);
 		expect(notifications[0]?.level).toBe("info");
-		expect(notifications[0]?.message).toContain("Tier Auto is automatic");
+		expect(notifications[0]?.message).toContain("Tier Automatus is automatic");
 		expect(readTierConfig()).toEqual({});
 		expect(ui.custom).not.toHaveBeenCalled();
 	});
@@ -546,7 +546,7 @@ describe("tier command", () => {
 		await command.handler("", ctx);
 
 		expect(selects[0]?.options).toEqual([
-			"Tier Auto → automatic (via Tier Arbiter)",
+			"Tier Automatus → automatic (via Tier Arbiter)",
 			"Tier Maximus → (not set)",
 			"Tier Medius → (not set)",
 			"Tier Minimus → (not set)",
@@ -636,14 +636,14 @@ describe("tier command", () => {
 		await command.handler("", ctx);
 
 		expect(selects[2]?.options).toEqual([
-			"Tier Auto → automatic (via Tier Arbiter)",
+			"Tier Automatus → automatic (via Tier Arbiter)",
 			"Tier Maximus → openai-codex/gpt-6.3-astra:high",
 			"Tier Medius → (not set)",
 			"Tier Minimus → (not set)",
 			"Tier Arbiter → (not set)",
 		]);
 		expect(selects[4]?.options).toEqual([
-			"Tier Auto → automatic (via Tier Arbiter)",
+			"Tier Automatus → automatic (via Tier Arbiter)",
 			"Tier Maximus → openai-codex/gpt-6.3-astra:high",
 			"Tier Medius → openai-codex/gpt-6.3-astra:low",
 			"Tier Minimus → (not set)",
@@ -1002,11 +1002,11 @@ describe("session thinking level", () => {
 		expect(tiers.get("maximus")!.thinkingLevels).toEqual(expectedLevels);
 		expect(tiers.get("medius")!.thinkingLevels).toEqual([...LEVELS]);
 		expect(tiers.get("minimus")!.thinkingLevels).toEqual([...LEVELS]);
-		expect(tiers.get("auto")!.thinkingLevels).toEqual(expectedLevels);
+		expect(tiers.get("automatus")!.thinkingLevels).toEqual(expectedLevels);
 
 		await command.handler("maximus opencode-go/plain-model", ctx);
 		expect(tiers.get("maximus")!.thinkingLevels).toEqual(["off"]);
-		expect(tiers.get("auto")!.thinkingLevels).toEqual(["off"]);
+		expect(tiers.get("automatus")!.thinkingLevels).toEqual(["off"]);
 	});
 });
 
@@ -1021,15 +1021,15 @@ const arbiterContext = {
 	},
 };
 
-describe("tier/auto automatic routing", () => {
-	const autoConfig = {
+describe("tier/automatus automatic routing", () => {
+	const automatusConfig = {
 		maximus: { provider: "openai-codex", model: "gpt-6.3-astra" },
 		medius: { provider: "opencode-go", model: "glm-5.4" },
 		minimus: { provider: "opencode-go", model: "minimus-1" },
 		arbiter: { provider: "opencode-go", model: "jev-1.14" },
 	};
 
-	function autoFixture() {
+	function automatusFixture() {
 		const maximus = makeModel("openai-codex", "gpt-6.3-astra");
 		const medius = makeModel("opencode-go", "glm-5.4");
 		const minimus = makeModel("opencode-go", "minimus-1");
@@ -1049,8 +1049,8 @@ describe("tier/auto automatic routing", () => {
 		const ctx = createContext(registry, createUi().ui, false);
 		const classify = registry.classify as unknown as ReturnType<typeof vi.fn>;
 		const signal = new AbortController().signal;
-		const { tiers } = await loadExtension({ withConfig: autoConfig });
-		const request = autoRouteRequest({
+		const { tiers } = await loadExtension({ withConfig: automatusConfig });
+		const request = automatusRouteRequest({
 			thinkingLevel: "high",
 			signal,
 			messages: [
@@ -1061,7 +1061,7 @@ describe("tier/auto automatic routing", () => {
 			],
 		});
 
-		const outcome = await tiers.get("auto")!.route(request, ctx);
+		const outcome = await tiers.get("automatus")!.route(request, ctx);
 
 		expect(outcome.model).toBe(minimus);
 		expect(outcome.thinkingLevel).toBe("high");
@@ -1102,17 +1102,17 @@ describe("tier/auto automatic routing", () => {
 				arbiter: { provider: "opencode-go", model: "jev-1.14" },
 			},
 		});
-		const auto = tiers.get("auto")!;
+		const automatus = tiers.get("automatus")!;
 		const classify = registry.classify as unknown as ReturnType<typeof vi.fn>;
 
-		const outcome = await auto.route(autoRouteRequest(), ctx);
+		const outcome = await automatus.route(automatusRouteRequest(), ctx);
 		expect(outcome.model).toBe(minimus);
 		expect(outcome.state).toEqual({ tier: "minimus" });
 		const context = classify.mock.calls[0]![1] as { questions: { tier: { criteria: Record<string, string> } } };
 		expect(Object.keys(context.questions.tier.criteria)).toEqual(["maximus", "minimus"]);
 
-		const followUp = await auto.route(
-			autoRouteRequest({ reason: "continuation", state: { tier: "minimus" }, messages: [userMessage("Continue after tools")] }),
+		const followUp = await automatus.route(
+			automatusRouteRequest({ reason: "continuation", state: { tier: "minimus" }, messages: [userMessage("Continue after tools")] }),
 			ctx,
 		);
 		expect(followUp.model).toBe(minimus);
@@ -1121,32 +1121,32 @@ describe("tier/auto automatic routing", () => {
 	});
 
 	it("reclassifies each new user request and only stores router state when the chosen tier changes", async () => {
-		const { maximus, ctx, classify } = autoFixture();
+		const { maximus, ctx, classify } = automatusFixture();
 		const mockedClassify = classify as unknown as { mockImplementation(fn: () => Promise<unknown>): void };
 		mockedClassify.mockImplementation(async () => classifierChoice("maximus"));
-		const { tiers } = await loadExtension({ withConfig: autoConfig });
-		const auto = tiers.get("auto")!;
+		const { tiers } = await loadExtension({ withConfig: automatusConfig });
+		const automatus = tiers.get("automatus")!;
 
-		const switched = await auto.route(autoRouteRequest({ state: { tier: "medius" } }), ctx);
+		const switched = await automatus.route(automatusRouteRequest({ state: { tier: "medius" } }), ctx);
 		expect(switched.model).toBe(maximus);
 		expect(switched.state).toEqual({ tier: "maximus" });
 
-		const same = await auto.route(autoRouteRequest({ state: { tier: "maximus" } }), ctx);
+		const same = await automatus.route(automatusRouteRequest({ state: { tier: "maximus" } }), ctx);
 		expect(same.model).toBe(maximus);
 		expect(same.state).toBeUndefined();
 		expect(classify).toHaveBeenCalledTimes(2);
 	});
 
 	it("keeps follow-ups and retries on the selected or failed physical model without reclassifying", async () => {
-		const { maximus, medius, minimus, ctx, classify } = autoFixture();
-		const { tiers } = await loadExtension({ withConfig: autoConfig });
-		const auto = tiers.get("auto")!;
+		const { maximus, medius, minimus, ctx, classify } = automatusFixture();
+		const { tiers } = await loadExtension({ withConfig: automatusConfig });
+		const automatus = tiers.get("automatus")!;
 
-		const fromState = await auto.route(autoRouteRequest({ reason: "continuation", state: { tier: "medius" } }), ctx);
+		const fromState = await automatus.route(automatusRouteRequest({ reason: "continuation", state: { tier: "medius" } }), ctx);
 		expect(fromState.model).toBe(medius);
 
-		const fromPrevious = await auto.route(
-			autoRouteRequest({
+		const fromPrevious = await automatus.route(
+			automatusRouteRequest({
 				reason: "continuation",
 				previous: { model: maximus, thinkingLevel: "low" },
 				messages: [userMessage("Continue")],
@@ -1155,8 +1155,8 @@ describe("tier/auto automatic routing", () => {
 		);
 		expect(fromPrevious.model).toBe(maximus);
 
-		const retryFailed = await auto.route(
-			autoRouteRequest({
+		const retryFailed = await automatus.route(
+			automatusRouteRequest({
 				reason: "retry",
 				state: { tier: "medius" },
 				failed: { model: minimus, thinkingLevel: "high", message: { role: "assistant" } },
@@ -1165,24 +1165,24 @@ describe("tier/auto automatic routing", () => {
 		);
 		expect(retryFailed.model).toBe(minimus);
 
-		const retryWithoutFailedModel = await auto.route(autoRouteRequest({ reason: "retry", state: { tier: "medius" } }), ctx);
+		const retryWithoutFailedModel = await automatus.route(automatusRouteRequest({ reason: "retry", state: { tier: "medius" } }), ctx);
 		expect(retryWithoutFailedModel.model).toBe(medius);
 		expect(classify).not.toHaveBeenCalled();
 	});
 
 	it("routes direct requests to the previous or default configured tier without classifying", async () => {
-		const { medius, minimus, ctx, classify } = autoFixture();
-		const { tiers } = await loadExtension({ withConfig: autoConfig });
-		const auto = tiers.get("auto")!;
+		const { medius, minimus, ctx, classify } = automatusFixture();
+		const { tiers } = await loadExtension({ withConfig: automatusConfig });
+		const automatus = tiers.get("automatus")!;
 
-		const defaultDirect = await auto.route(
-			autoRouteRequest({ reason: "direct", messages: [userMessage("Summarize the conversation")] }),
+		const defaultDirect = await automatus.route(
+			automatusRouteRequest({ reason: "direct", messages: [userMessage("Summarize the conversation")] }),
 			ctx,
 		);
 		expect(defaultDirect.model).toBe(medius);
 
-		const previousDirect = await auto.route(
-			autoRouteRequest({ reason: "direct", previous: { model: minimus } }),
+		const previousDirect = await automatus.route(
+			automatusRouteRequest({ reason: "direct", previous: { model: minimus } }),
 			ctx,
 		);
 		expect(previousDirect.model).toBe(minimus);
@@ -1201,7 +1201,7 @@ describe("tier/auto automatic routing", () => {
 			},
 		});
 
-		const outcome = await tiers.get("auto")!.route(autoRouteRequest({ thinkingLevel: "low" }), ctx);
+		const outcome = await tiers.get("automatus")!.route(automatusRouteRequest({ thinkingLevel: "low" }), ctx);
 
 		expect(outcome.model).toBe(maximus);
 		expect(outcome.thinkingLevel).toBe("low");
@@ -1214,8 +1214,8 @@ describe("tier/auto automatic routing", () => {
 		const ctx = createContext(registry, createUi().ui, false);
 		const { tiers } = await loadExtension();
 
-		await expect(async () => tiers.get("auto")!.route(autoRouteRequest(), ctx)).rejects.toThrow(
-			/tier\/auto has no usable chat tiers.*\/tier <maximus\|medius\|minimus>/,
+		await expect(async () => tiers.get("automatus")!.route(automatusRouteRequest(), ctx)).rejects.toThrow(
+			/tier\/automatus has no usable chat tiers.*\/tier <maximus\|medius\|minimus>/,
 		);
 	});
 
@@ -1230,10 +1230,10 @@ describe("tier/auto automatic routing", () => {
 				medius: { provider: "opencode-go", model: "glm-5.4" },
 			},
 		});
-		const auto = tiers.get("auto")!;
+		const automatus = tiers.get("automatus")!;
 
-		await expect(async () => auto.route(autoRouteRequest(), ctx)).rejects.toThrow(
-			/tier\/auto could not choose a tier via tier\/arbiter: tier\/arbiter is not configured.*\/tier arbiter <provider>\/<model>/,
+		await expect(async () => automatus.route(automatusRouteRequest(), ctx)).rejects.toThrow(
+			/tier\/automatus could not choose a tier via tier\/arbiter: tier\/arbiter is not configured.*\/tier arbiter <provider>\/<model>/,
 		);
 
 		writeTierConfig({
@@ -1241,13 +1241,13 @@ describe("tier/auto automatic routing", () => {
 			medius: { provider: "opencode-go", model: "glm-5.4" },
 			arbiter: { provider: "opencode-go", model: "glm-5.4" },
 		});
-		await expect(async () => auto.route(autoRouteRequest(), ctx)).rejects.toThrow(
+		await expect(async () => automatus.route(automatusRouteRequest(), ctx)).rejects.toThrow(
 			/chat model, not a classifier model/,
 		);
 	});
 
 	it("propagates arbiter errors and rejects unexpected answers", async () => {
-		const { registry, ctx } = autoFixture();
+		const { registry, ctx } = automatusFixture();
 		let response: Record<string, unknown> = {
 			...classifierChoice("medius"),
 			answers: {},
@@ -1255,19 +1255,19 @@ describe("tier/auto automatic routing", () => {
 			errorMessage: "classifier unavailable",
 		};
 		(registry.classify as unknown as ReturnType<typeof vi.fn>).mockImplementation(async () => response);
-		const { tiers } = await loadExtension({ withConfig: autoConfig });
-		const auto = tiers.get("auto")!;
+		const { tiers } = await loadExtension({ withConfig: automatusConfig });
+		const automatus = tiers.get("automatus")!;
 
-		await expect(async () => auto.route(autoRouteRequest(), ctx)).rejects.toThrow(
-			/tier\/auto could not choose a tier via tier\/arbiter: classifier unavailable/,
+		await expect(async () => automatus.route(automatusRouteRequest(), ctx)).rejects.toThrow(
+			/tier\/automatus could not choose a tier via tier\/arbiter: classifier unavailable/,
 		);
 
 		response = {
 			...classifierChoice("medius"),
 			answers: { tier: { type: "choice", choice: "ultra", probabilities: { ultra: 1 }, confidence: 1 } },
 		};
-		await expect(async () => auto.route(autoRouteRequest(), ctx)).rejects.toThrow(
-			/tier\/auto received an unexpected tier "ultra" from tier\/arbiter/,
+		await expect(async () => automatus.route(automatusRouteRequest(), ctx)).rejects.toThrow(
+			/tier\/automatus received an unexpected tier "ultra" from tier\/arbiter/,
 		);
 	});
 
@@ -1286,11 +1286,11 @@ describe("tier/auto automatic routing", () => {
 			},
 		});
 
-		expect(tiers.get("auto")!.thinkingLevels).toEqual([...LEVELS]);
+		expect(tiers.get("automatus")!.thinkingLevels).toEqual([...LEVELS]);
 		await emit("session_start", { type: "session_start", reason: "startup" }, ctx);
 		expect(getSupportedThinkingLevels(plain as unknown as Model<Api>)).toEqual(["off"]);
 		expect(getSupportedThinkingLevels(limited as unknown as Model<Api>)).toEqual(["off", "high"]);
-		expect(tiers.get("auto")!.thinkingLevels).toEqual(["off", "high"]);
+		expect(tiers.get("automatus")!.thinkingLevels).toEqual(["off", "high"]);
 	});
 });
 
@@ -1299,7 +1299,7 @@ describe("tier/arbiter classifier provider", () => {
 		const { virtualModels, provider } = await loadExtension();
 
 		expect(virtualModels.map((m) => `${m.provider}/${m.id}`)).toEqual([
-			"tier/auto",
+			"tier/automatus",
 			"tier/maximus",
 			"tier/medius",
 			"tier/minimus",
@@ -1617,7 +1617,7 @@ describe("arbiter command and UI", () => {
 			"Tier models — select a tier to change",
 		]);
 		expect(selects[0]?.options).toEqual([
-			"Tier Auto → automatic (via Tier Arbiter)",
+			"Tier Automatus → automatic (via Tier Arbiter)",
 			"Tier Maximus → (not set)",
 			"Tier Medius → (not set)",
 			"Tier Minimus → (not set)",

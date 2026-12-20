@@ -2,15 +2,21 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.1] - 2026-12-20
+
+### Changed
+
+- Renamed the automatic routing model introduced in 0.6.0 to its final name `tier/automatus` (display name `Tier Automatus`) across model metadata, the `/tier automatus` informational command, `/tier` picker rows and listings, feedback and error messages, documentation, and tests. The former model identifier and `/tier` argument are no longer accepted, and there is no compatibility alias; existing sessions, scripts, and `--model` invocations must use `tier/automatus`, and routing behavior is unchanged.
+
 ## [0.6.0] - 2026-12-20
 
 ### Added
 
-- Virtual chat model `tier/auto` (display name `Tier Auto`). On each new user request it asks `tier/arbiter` which usable configured chat tier (`maximus`, `medius`, `minimus`) should handle the task, then routes to that tier's physical model with the session's thinking level, which Pi clamps to the physical model. Only configured chat tiers whose target resolves to an available physical chat model with credentials are offered to the classifier.
-- `tier/auto` keeps the chosen tier in virtual-model router state so tool continuations and retries stay on the same tier (or the failed physical model on retry) without reclassifying. Direct requests skip classification and use the previous candidate or the first available of `medius`, `maximus`, and `minimus`; a single usable chat tier routes directly without requiring the arbiter.
-- `tier/auto` advertises the union of thinking levels supported by its configured chat tiers, refreshed on session start and `/tier` saves. Selecting it leaves the session thinking level unchanged.
-- `/tier` lists a `Tier Auto` informational row in interactive and non-interactive output, and `/tier auto` explains automatic routing without changing configuration.
-- Clear `tier/auto` errors when no chat tier is usable, when two or more tiers are usable but `tier/arbiter` is missing or invalid, and when classification fails, is aborted, or returns an unexpected choice.
+- Virtual chat model `tier/automatus` (display name `Tier Automatus`). On each new user request it asks `tier/arbiter` which usable configured chat tier (`maximus`, `medius`, `minimus`) should handle the task, then routes to that tier's physical model with the session's thinking level, which Pi clamps to the physical model. Only configured chat tiers whose target resolves to an available physical chat model with credentials are offered to the classifier.
+- `tier/automatus` keeps the chosen tier in virtual-model router state so tool continuations and retries stay on the same tier (or the failed physical model on retry) without reclassifying. Direct requests skip classification and use the previous candidate or the first available of `medius`, `maximus`, and `minimus`; a single usable chat tier routes directly without requiring the arbiter.
+- `tier/automatus` advertises the union of thinking levels supported by its configured chat tiers, refreshed on session start and `/tier` saves. Selecting it leaves the session thinking level unchanged.
+- `/tier` lists a `Tier Automatus` informational row in interactive and non-interactive output, and `/tier automatus` explains automatic routing without changing configuration.
+- Clear `tier/automatus` errors when no chat tier is usable, when two or more tiers are usable but `tier/arbiter` is missing or invalid, and when classification fails, is aborted, or returns an unexpected choice.
 
 ## [0.5.4] - 2026-12-17
 

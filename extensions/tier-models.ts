@@ -1,9 +1,9 @@
 /**
- * tier-models - virtual provider `tier` exposing chat models tier/auto,
+ * tier-models - virtual provider `tier` exposing chat models tier/automatus,
  * tier/maximus, tier/medius, tier/minimus and the decision-only classifier
  * tier/arbiter. Chat requests route to physical models from
  * ~/.pi/agent/tier-models.json; no defaults ship and an empty config is
- * written on first load. Edit mappings with `/tier`. tier/auto asks
+ * written on first load. Edit mappings with `/tier`. tier/automatus asks
  * tier/arbiter which configured chat tier should handle each new user task.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -45,23 +45,23 @@ function classifierErrorResult(model: ClassifierModel<ClassifierApi>, error: unk
 }
 
 const PROVIDER = "tier";
-const AUTO = "auto" as const;
+const AUTOMATUS = "automatus" as const;
 const CHAT_TIERS = ["maximus", "medius", "minimus"] as const;
 const ARBITER = "arbiter" as const;
 const TIERS = [...CHAT_TIERS, ARBITER] as const;
-const PAGE_TIERS = [AUTO, ...TIERS] as const;
+const PAGE_TIERS = [AUTOMATUS, ...TIERS] as const;
 type ChatTier = (typeof CHAT_TIERS)[number];
 type Tier = (typeof TIERS)[number];
 type PageTier = (typeof PAGE_TIERS)[number];
 const TIER_LABELS: Record<PageTier, string> = {
-	auto: "Tier Auto",
+	automatus: "Tier Automatus",
 	maximus: "Tier Maximus",
 	medius: "Tier Medius",
 	minimus: "Tier Minimus",
 	arbiter: "Tier Arbiter",
 };
 const tierLabel = (tier: PageTier): string => TIER_LABELS[tier];
-const AUTO_PAGE_LABEL = `${tierLabel(AUTO)} → automatic (via ${tierLabel(ARBITER)})`;
+const AUTOMATUS_PAGE_LABEL = `${tierLabel(AUTOMATUS)} → automatic (via ${tierLabel(ARBITER)})`;
 const LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 type Level = (typeof LEVELS)[number];
 
@@ -74,17 +74,17 @@ const ARBITER_NONE_LABEL = "(none — leave empty)";
 type ChatTierTarget = { provider: string; model: string; thinkingLevel?: Level };
 type ArbiterTarget = { provider: string; model: string };
 type TierConfig = Partial<Record<ChatTier, ChatTierTarget>> & { arbiter?: ArbiterTarget };
-type AutoState = { tier: ChatTier };
-type AutoCandidate = { tier: ChatTier; model: Model<Api> };
+type AutomatusState = { tier: ChatTier };
+type AutomatusCandidate = { tier: ChatTier; model: Model<Api> };
 
-const AUTO_TIER_DESCRIPTIONS: Record<ChatTier, string> = {
+const AUTOMATUS_TIER_DESCRIPTIONS: Record<ChatTier, string> = {
 	maximus: "Most capable tier: complex reasoning, architecture, hard debugging, or high-risk work",
 	medius: "Balanced tier: everyday implementation, multi-file changes, and moderate reasoning",
 	minimus: "Fast, economical tier: simple lookups, small edits, routine tasks, and short replies",
 };
-const AUTO_TASK_MAX_CHARS = 12_000;
-const AUTO_CONTEXT_MAX_CHARS = 4_000;
-const AUTO_CONTEXT_MESSAGES = 4;
+const AUTOMATUS_TASK_MAX_CHARS = 12_000;
+const AUTOMATUS_CONTEXT_MAX_CHARS = 4_000;
+const AUTOMATUS_CONTEXT_MESSAGES = 4;
 
 const CONFIG_DIR = join(homedir(), ".pi", "agent");
 const CONFIG_PATH = join(CONFIG_DIR, "tier-models.json");
@@ -135,8 +135,8 @@ function supportedLevels(target: ChatTierTarget | undefined, registry: Extension
 	return getSupportedThinkingLevels(model) as Level[];
 }
 
-function autoCandidates(config: TierConfig, registry: ExtensionContext["modelRegistry"]): AutoCandidate[] {
-	const candidates: AutoCandidate[] = [];
+function automatusCandidates(config: TierConfig, registry: ExtensionContext["modelRegistry"]): AutomatusCandidate[] {
+	const candidates: AutomatusCandidate[] = [];
 	for (const tier of CHAT_TIERS) {
 		const target = config[tier];
 		if (!target) continue;
@@ -148,7 +148,7 @@ function autoCandidates(config: TierConfig, registry: ExtensionContext["modelReg
 	return candidates;
 }
 
-function autoThinkingLevels(config: TierConfig, registry?: ExtensionContext["modelRegistry"]): readonly Level[] {
+function automatusThinkingLevels(config: TierConfig, registry?: ExtensionContext["modelRegistry"]): readonly Level[] {
 	if (!registry) return LEVELS;
 	const supported = new Set<Level>();
 	for (const tier of CHAT_TIERS) {
@@ -161,10 +161,10 @@ function autoThinkingLevels(config: TierConfig, registry?: ExtensionContext["mod
 	return supported.size > 0 ? LEVELS.filter((level) => supported.has(level)) : LEVELS;
 }
 
-function autoCriteria(candidates: readonly AutoCandidate[]): Record<string, string> {
+function automatusCriteria(candidates: readonly AutomatusCandidate[]): Record<string, string> {
 	const criteria: Record<string, string> = {};
 	for (const { tier, model } of candidates) {
-		criteria[tier] = `${AUTO_TIER_DESCRIPTIONS[tier]} (${model.provider}/${model.id})`;
+		criteria[tier] = `${AUTOMATUS_TIER_DESCRIPTIONS[tier]} (${model.provider}/${model.id})`;
 	}
 	return criteria;
 }
@@ -185,7 +185,7 @@ function clipTail(text: string, max: number): string {
 	return text.length <= max ? text : `…(earlier context truncated)\n${text.slice(-max)}`;
 }
 
-function autoClassifierState(messages: readonly Message[]): { task: string; context?: string } {
+function automatusClassifierState(messages: readonly Message[]): { task: string; context?: string } {
 	let lastUser = -1;
 	for (let i = messages.length - 1; i >= 0; i--) {
 		if (messages[i]?.role === "user") {
@@ -194,38 +194,38 @@ function autoClassifierState(messages: readonly Message[]): { task: string; cont
 		}
 	}
 	const target = lastUser >= 0 ? messages[lastUser] : messages[messages.length - 1];
-	const task = clipHead(target ? contentText(target.content).trim() : "", AUTO_TASK_MAX_CHARS);
+	const task = clipHead(target ? contentText(target.content).trim() : "", AUTOMATUS_TASK_MAX_CHARS);
 	const recent = (lastUser > 0 ? messages.slice(0, lastUser) : [])
 		.filter((message) => message.role === "user" || message.role === "assistant")
 		.map((message) => ({ role: message.role, text: contentText(message.content).trim() }))
 		.filter((entry) => entry.text.length > 0)
-		.slice(-AUTO_CONTEXT_MESSAGES);
+		.slice(-AUTOMATUS_CONTEXT_MESSAGES);
 	const context = recent.length
 		? clipTail(
 				recent.map((entry) => `${entry.role === "user" ? "User" : "Assistant"}: ${entry.text}`).join("\n\n"),
-				AUTO_CONTEXT_MAX_CHARS,
+				AUTOMATUS_CONTEXT_MAX_CHARS,
 			)
 		: "";
 	return { task, ...(context ? { context } : {}) };
 }
 
-async function routeAuto(request: ModelRouteRequest<AutoState>, ctx: ExtensionContext): Promise<ModelRoute<AutoState>> {
-	const candidates = autoCandidates(readConfig(), ctx.modelRegistry);
+async function routeAutomatus(request: ModelRouteRequest<AutomatusState>, ctx: ExtensionContext): Promise<ModelRoute<AutomatusState>> {
+	const candidates = automatusCandidates(readConfig(), ctx.modelRegistry);
 	if (candidates.length === 0) {
 		throw new Error(
-			"tier/auto has no usable chat tiers. Configure at least one physical chat tier with credentials: /tier <maximus|medius|minimus> <provider>/<model>",
+			"tier/automatus has no usable chat tiers. Configure at least one physical chat tier with credentials: /tier <maximus|medius|minimus> <provider>/<model>",
 		);
 	}
 	const byTier = new Map(candidates.map((candidate) => [candidate.tier, candidate]));
-	const routeCandidate = (candidate: AutoCandidate, state?: AutoState): ModelRoute<AutoState> => ({
+	const routeCandidate = (candidate: AutomatusCandidate, state?: AutomatusState): ModelRoute<AutomatusState> => ({
 		model: candidate.model,
 		thinkingLevel: request.thinkingLevel,
 		...(state ? { state } : {}),
 	});
-	// A single usable tier needs no decision, so auto works without an arbiter.
+	// A single usable tier needs no decision, so Automatus works without an arbiter.
 	if (candidates.length === 1) return routeCandidate(candidates[0]!);
 
-	const candidateForModel = (model: Model<Api> | undefined): AutoCandidate | undefined =>
+	const candidateForModel = (model: Model<Api> | undefined): AutomatusCandidate | undefined =>
 		model
 			? candidates.find((candidate) => candidate.model.provider === model.provider && candidate.model.id === model.id)
 			: undefined;
@@ -248,8 +248,8 @@ async function routeAuto(request: ModelRouteRequest<AutoState>, ctx: ExtensionCo
 		if (previous) return routeCandidate(previous);
 	}
 
-	const criteria = autoCriteria(candidates);
-	const { task, context: earlierContext } = autoClassifierState(request.messages);
+	const criteria = automatusCriteria(candidates);
+	const { task, context: earlierContext } = automatusClassifierState(request.messages);
 	const state: JsonObject = { task };
 	if (earlierContext) state.context = earlierContext;
 	const result = await classifyViaRegistry(
@@ -270,27 +270,27 @@ async function routeAuto(request: ModelRouteRequest<AutoState>, ctx: ExtensionCo
 	);
 	if (result.stopReason !== "stop") {
 		if (result.stopReason === "aborted" || request.signal?.aborted) {
-			throw new Error("tier/auto classification via tier/arbiter was aborted.");
+			throw new Error("tier/automatus classification via tier/arbiter was aborted.");
 		}
-		throw new Error(`tier/auto could not choose a tier via tier/arbiter: ${result.errorMessage ?? "classification failed"}`);
+		throw new Error(`tier/automatus could not choose a tier via tier/arbiter: ${result.errorMessage ?? "classification failed"}`);
 	}
 	const answer = result.answers.tier;
 	const chosen = answer?.type === "choice" && isChatTier(answer.choice) ? byTier.get(answer.choice) : undefined;
 	if (!chosen) {
 		const got = answer?.type === "choice" ? ` "${answer.choice}"` : "";
-		throw new Error(`tier/auto received an unexpected tier${got} from tier/arbiter.`);
+		throw new Error(`tier/automatus received an unexpected tier${got} from tier/arbiter.`);
 	}
 	return routeCandidate(chosen, previousStateTier !== chosen.tier ? { tier: chosen.tier } : undefined);
 }
 
 function registerVirtualModels(pi: ExtensionAPI, registry?: ExtensionContext["modelRegistry"]): void {
 	const config = readConfig();
-	pi.registerVirtualModel<AutoState>({
+	pi.registerVirtualModel<AutomatusState>({
 		provider: PROVIDER,
-		id: AUTO,
-		name: tierLabel(AUTO),
-		thinkingLevels: autoThinkingLevels(config, registry),
-		route: (request, ctx) => routeAuto(request, ctx),
+		id: AUTOMATUS,
+		name: tierLabel(AUTOMATUS),
+		thinkingLevels: automatusThinkingLevels(config, registry),
+		route: (request, ctx) => routeAutomatus(request, ctx),
 	});
 	for (const tier of CHAT_TIERS) {
 		pi.registerVirtualModel({
@@ -378,7 +378,7 @@ function chatUnavailableStream(model: Model<Api>, signal?: AbortSignal) {
 	return lazyStream(
 		model,
 		async () => {
-			throw new Error(`tier/${model.id} is not a physical chat model; use tier/auto, tier/maximus, tier/medius, or tier/minimus.`);
+			throw new Error(`tier/${model.id} is not a physical chat model; use tier/automatus, tier/maximus, tier/medius, or tier/minimus.`);
 		},
 		undefined,
 		signal,
@@ -531,14 +531,14 @@ async function editTier(pi: ExtensionAPI, ctx: ExtensionCommandContext, config: 
 	try {
 		while (true) {
 			const options = PAGE_TIERS.map((tier) =>
-				tier === AUTO ? AUTO_PAGE_LABEL : `${tierLabel(tier)} → ${formatTarget(config[tier])}`,
+				tier === AUTOMATUS ? AUTOMATUS_PAGE_LABEL : `${tierLabel(tier)} → ${formatTarget(config[tier])}`,
 			);
 			const picked = await ctx.ui.select("Tier models — select a tier to change", options);
 			const tier = picked ? PAGE_TIERS[options.indexOf(picked)] : undefined;
 			if (!tier) return;
-			if (tier === AUTO) {
+			if (tier === AUTOMATUS) {
 				ctx.ui.notify(
-					"Tier Auto is automatic: Tier Arbiter chooses among configured maximus, medius, and minimus tiers. No configuration is needed.",
+					"Tier Automatus is automatic: Tier Arbiter chooses among configured maximus, medius, and minimus tiers. No configuration is needed.",
 					"info",
 				);
 				continue;
@@ -593,14 +593,14 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.registerCommand("tier", {
-		description: "Show or set the physical models behind tier/auto, tier/maximus, tier/medius, tier/minimus, and tier/arbiter",
+		description: "Show or set the physical models behind tier/automatus, tier/maximus, tier/medius, tier/minimus, and tier/arbiter",
 		handler: async (args: string, ctx: ExtensionCommandContext) => {
 			currentRegistry = ctx.modelRegistry;
 			const config = readConfig();
 			const [tierArg, spec] = args.trim().split(/\s+/).filter(Boolean);
 			if (!tierArg) {
 				const lines = [
-					`  ${tierLabel(AUTO)}: automatic (via ${tierLabel(ARBITER)})`,
+					`  ${tierLabel(AUTOMATUS)}: automatic (via ${tierLabel(ARBITER)})`,
 					...TIERS.map((t) => `  ${tierLabel(t)}: ${formatTarget(config[t])}`),
 				];
 				if (!ctx.hasUI) return ctx.ui.notify(`Tier models (${CONFIG_PATH})\n${lines.join("\n")}`, "info");
@@ -611,9 +611,9 @@ export default function (pi: ExtensionAPI) {
 				refreshTierModels(pi, ctx.modelRegistry);
 				return ctx.ui.notify("Tier models reset; all tier mappings are unset.", "info");
 			}
-			if (tierArg === AUTO) {
+			if (tierArg === AUTOMATUS) {
 				return ctx.ui.notify(
-					`${tierLabel(AUTO)} is automatic: ${tierLabel(ARBITER)} chooses among configured maximus, medius, and minimus tiers. No configuration is needed.`,
+					`${tierLabel(AUTOMATUS)} is automatic: ${tierLabel(ARBITER)} chooses among configured maximus, medius, and minimus tiers. No configuration is needed.`,
 					"info",
 				);
 			}
