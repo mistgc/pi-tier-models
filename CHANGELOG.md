@@ -2,6 +2,19 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-20
+
+### Changed
+
+- `tier/automatus` thinking level is now arbiter-controlled and not user-selectable. `tier/automatus` registers no selectable thinking levels (`thinkingLevels: []`), so Pi treats it as non-reasoning, hides the session thinking indicator, disables thinking cycling, and clamps session `/thinking` or RPC changes to `off`; the router always ignores `request.thinkingLevel`, so session thinking settings are never forwarded to or override the routed model. `tier/maximus`, `tier/medius`, and `tier/minimus` keep their existing session-only thinking behavior, configured defaults, UI, and level forwarding.
+- `tier/automatus` now has `tier/arbiter` choose the thinking level together with the target tier after resolving the chosen physical model's actual supported levels from Pi metadata. The `thinkingLevel` choice question and criteria are built dynamically for that target model on every cache miss (including two-level models, `xhigh`/`max`, and provider-mapped or model-specific level names), never from a static global Automatus level list. Unsupported/invalid/missing level answers are clamped or fallen back safely to levels the target supports, and thinking-level classification errors/aborts fail clearly.
+- Chosen tier and thinking level are stored together in `tier/automatus` virtual-model router state (written when either changes), so follow-ups and retries reuse the arbiter-selected level without reclassifying or reading the session level. Arbiter-free paths (single usable tier, `direct`, legacy state, or missing state) use the target tier's configured `thinkingLevel` clamped to the model or a supported default such as clamped `medium`, never the session setting.
+
+### Added
+
+- Runtime-only in-memory cache of the validated Automatus thinking level per resolved target model identity (key `provider + "\0" + modelId`, independent of display name). Repeated Automatus requests to the same target reuse the cached level and skip the thinking-level arbiter call and prompt construction entirely; different targets and the same model ID on another provider are cache misses. The cache is cleared on `/tier` saves/reset, tier model refresh, and `session_start` reload/resume/new/fork, and whenever the normalized config changes, so mappings changed away and back recompute. Cached levels are revalidated against current model capabilities and discarded/rederived when unsupported.
+- Regression tests for arbiter tier+thinking selection, dynamically built level criteria (two-level, `xhigh`/`max`, provider-mapped and custom level names), clamping and safe invalid/missing answer fallback, Automatus ignoring session thinking settings, other tier models remaining unchanged, thinking-level cache hit/miss/invalidation and capability changes, and Pi metadata/UI behavior.
+
 ## [0.6.1] - 2026-12-20
 
 ### Changed
