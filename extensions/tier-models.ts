@@ -1,14 +1,22 @@
 /**
- * tier-models - virtual provider `tier` exposing chat models tier/maximus,
- * tier/medius, tier/minimus and the decision-only classifier tier/arbiter.
- * Chat requests route to physical models from ~/.pi/agent/tier-models.json;
- * no defaults ship and an empty config is written on first load. Edit
- * mappings with `/tier`.
+ * tier-models - virtual provider `tier` exposing chat models tier/auto,
+ * tier/maximus, tier/medius, tier/minimus and the decision-only classifier
+ * tier/arbiter. Chat requests route to physical models from
+ * ~/.pi/agent/tier-models.json; no defaults ship and an empty config is
+ * written on first load. Edit mappings with `/tier`. tier/auto asks
+ * tier/arbiter which configured chat tier should handle each new user task.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { ModelSelectorComponent, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import {
+	ModelSelectorComponent,
+	type ExtensionAPI,
+	type ExtensionCommandContext,
+	type ExtensionContext,
+	type ModelRoute,
+	type ModelRouteRequest,
+} from "@earendil-works/pi-coding-agent";
 import {
 	getSupportedThinkingLevels,
 	lazyStream,
@@ -18,6 +26,8 @@ import {
 	type ClassifierModel,
 	type ClassifierOptions,
 	type ClassifierResult,
+	type JsonObject,
+	type Message,
 	type Model,
 	type Provider,
 } from "@earendil-works/pi-ai";
@@ -35,18 +45,23 @@ function classifierErrorResult(model: ClassifierModel<ClassifierApi>, error: unk
 }
 
 const PROVIDER = "tier";
+const AUTO = "auto" as const;
 const CHAT_TIERS = ["maximus", "medius", "minimus"] as const;
 const ARBITER = "arbiter" as const;
 const TIERS = [...CHAT_TIERS, ARBITER] as const;
+const PAGE_TIERS = [AUTO, ...TIERS] as const;
 type ChatTier = (typeof CHAT_TIERS)[number];
 type Tier = (typeof TIERS)[number];
-const TIER_LABELS: Record<Tier, string> = {
+type PageTier = (typeof PAGE_TIERS)[number];
+const TIER_LABELS: Record<PageTier, string> = {
+	auto: "Tier Auto",
 	maximus: "Tier Maximus",
 	medius: "Tier Medius",
 	minimus: "Tier Minimus",
 	arbiter: "Tier Arbiter",
 };
-const tierLabel = (tier: Tier): string => TIER_LABELS[tier];
+const tierLabel = (tier: PageTier): string => TIER_LABELS[tier];
+const AUTO_PAGE_LABEL = `${tierLabel(AUTO)} → automatic (via ${tierLabel(ARBITER)})`;
 const LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 type Level = (typeof LEVELS)[number];
 
@@ -59,6 +74,17 @@ const ARBITER_NONE_LABEL = "(none — leave empty)";
 type ChatTierTarget = { provider: string; model: string; thinkingLevel?: Level };
 type ArbiterTarget = { provider: string; model: string };
 type TierConfig = Partial<Record<ChatTier, ChatTierTarget>> & { arbiter?: ArbiterTarget };
+type AutoState = { tier: ChatTier };
+type AutoCandidate = { tier: ChatTier; model: Model<Api> };
+
+const AUTO_TIER_DESCRIPTIONS: Record<ChatTier, string> = {
+	maximus: "Most capable tier: complex reasoning, architecture, hard debugging, or high-risk work",
+	medius: "Balanced tier: everyday implementation, multi-file changes, and moderate reasoning",
+	minimus: "Fast, economical tier: simple lookups, small edits, routine tasks, and short replies",
+};
+const AUTO_TASK_MAX_CHARS = 12_000;
+const AUTO_CONTEXT_MAX_CHARS = 4_000;
+const AUTO_CONTEXT_MESSAGES = 4;
 
 const CONFIG_DIR = join(homedir(), ".pi", "agent");
 const CONFIG_PATH = join(CONFIG_DIR, "tier-models.json");
@@ -109,8 +135,163 @@ function supportedLevels(target: ChatTierTarget | undefined, registry: Extension
 	return getSupportedThinkingLevels(model) as Level[];
 }
 
+function autoCandidates(config: TierConfig, registry: ExtensionContext["modelRegistry"]): AutoCandidate[] {
+	const candidates: AutoCandidate[] = [];
+	for (const tier of CHAT_TIERS) {
+		const target = config[tier];
+		if (!target) continue;
+		const model = registry.find(target.provider, target.model);
+		if (!model || model.api === VIRTUAL_MODEL_API) continue;
+		if (!registry.hasConfiguredAuth(model)) continue;
+		candidates.push({ tier, model });
+	}
+	return candidates;
+}
+
+function autoThinkingLevels(config: TierConfig, registry?: ExtensionContext["modelRegistry"]): readonly Level[] {
+	if (!registry) return LEVELS;
+	const supported = new Set<Level>();
+	for (const tier of CHAT_TIERS) {
+		const target = config[tier];
+		if (!target) continue;
+		const model = registry.find(target.provider, target.model);
+		if (!model || model.api === VIRTUAL_MODEL_API) continue;
+		for (const level of getSupportedThinkingLevels(model) as Level[]) supported.add(level);
+	}
+	return supported.size > 0 ? LEVELS.filter((level) => supported.has(level)) : LEVELS;
+}
+
+function autoCriteria(candidates: readonly AutoCandidate[]): Record<string, string> {
+	const criteria: Record<string, string> = {};
+	for (const { tier, model } of candidates) {
+		criteria[tier] = `${AUTO_TIER_DESCRIPTIONS[tier]} (${model.provider}/${model.id})`;
+	}
+	return criteria;
+}
+
+function contentText(content: string | readonly { type: string; text?: string }[]): string {
+	if (typeof content === "string") return content;
+	return content
+		.map((block) => (block.type === "text" && typeof block.text === "string" ? block.text : block.type === "image" ? "[image]" : ""))
+		.filter((text) => text.length > 0)
+		.join("\n");
+}
+
+function clipHead(text: string, max: number): string {
+	return text.length <= max ? text : `${text.slice(0, max)}\n…(truncated)`;
+}
+
+function clipTail(text: string, max: number): string {
+	return text.length <= max ? text : `…(earlier context truncated)\n${text.slice(-max)}`;
+}
+
+function autoClassifierState(messages: readonly Message[]): { task: string; context?: string } {
+	let lastUser = -1;
+	for (let i = messages.length - 1; i >= 0; i--) {
+		if (messages[i]?.role === "user") {
+			lastUser = i;
+			break;
+		}
+	}
+	const target = lastUser >= 0 ? messages[lastUser] : messages[messages.length - 1];
+	const task = clipHead(target ? contentText(target.content).trim() : "", AUTO_TASK_MAX_CHARS);
+	const recent = (lastUser > 0 ? messages.slice(0, lastUser) : [])
+		.filter((message) => message.role === "user" || message.role === "assistant")
+		.map((message) => ({ role: message.role, text: contentText(message.content).trim() }))
+		.filter((entry) => entry.text.length > 0)
+		.slice(-AUTO_CONTEXT_MESSAGES);
+	const context = recent.length
+		? clipTail(
+				recent.map((entry) => `${entry.role === "user" ? "User" : "Assistant"}: ${entry.text}`).join("\n\n"),
+				AUTO_CONTEXT_MAX_CHARS,
+			)
+		: "";
+	return { task, ...(context ? { context } : {}) };
+}
+
+async function routeAuto(request: ModelRouteRequest<AutoState>, ctx: ExtensionContext): Promise<ModelRoute<AutoState>> {
+	const candidates = autoCandidates(readConfig(), ctx.modelRegistry);
+	if (candidates.length === 0) {
+		throw new Error(
+			"tier/auto has no usable chat tiers. Configure at least one physical chat tier with credentials: /tier <maximus|medius|minimus> <provider>/<model>",
+		);
+	}
+	const byTier = new Map(candidates.map((candidate) => [candidate.tier, candidate]));
+	const routeCandidate = (candidate: AutoCandidate, state?: AutoState): ModelRoute<AutoState> => ({
+		model: candidate.model,
+		thinkingLevel: request.thinkingLevel,
+		...(state ? { state } : {}),
+	});
+	// A single usable tier needs no decision, so auto works without an arbiter.
+	if (candidates.length === 1) return routeCandidate(candidates[0]!);
+
+	const candidateForModel = (model: Model<Api> | undefined): AutoCandidate | undefined =>
+		model
+			? candidates.find((candidate) => candidate.model.provider === model.provider && candidate.model.id === model.id)
+			: undefined;
+
+	if (request.reason === "direct") {
+		const previous = candidateForModel(request.previous?.model);
+		return routeCandidate(previous ?? byTier.get("medius") ?? byTier.get("maximus") ?? candidates[0]!);
+	}
+	if (request.reason === "retry") {
+		const failed = candidateForModel(request.failed?.model);
+		if (failed) return routeCandidate(failed);
+	}
+
+	const previousStateTier = request.state && isChatTier(request.state.tier) ? request.state.tier : undefined;
+	const stateCandidate = previousStateTier ? byTier.get(previousStateTier) : undefined;
+	if (request.reason !== "user") {
+		// Keep tool follow-ups and retries on the tier chosen for this turn.
+		if (stateCandidate) return routeCandidate(stateCandidate);
+		const previous = candidateForModel(request.previous?.model);
+		if (previous) return routeCandidate(previous);
+	}
+
+	const criteria = autoCriteria(candidates);
+	const { task, context: earlierContext } = autoClassifierState(request.messages);
+	const state: JsonObject = { task };
+	if (earlierContext) state.context = earlierContext;
+	const result = await classifyViaRegistry(
+		ctx.modelRegistry,
+		arbiterModel(),
+		{
+			state,
+			questions: {
+				tier: {
+					type: "choice",
+					instructions:
+						"Which model tier should handle the current user task in `task`? Use the earlier conversation in `context` when the task refers to it. Choose the least expensive tier that can do the work well; choose a more capable tier for complex reasoning, large or cross-cutting changes, hard debugging, or high-risk work.",
+					criteria,
+				},
+			},
+		},
+		{ signal: request.signal },
+	);
+	if (result.stopReason !== "stop") {
+		if (result.stopReason === "aborted" || request.signal?.aborted) {
+			throw new Error("tier/auto classification via tier/arbiter was aborted.");
+		}
+		throw new Error(`tier/auto could not choose a tier via tier/arbiter: ${result.errorMessage ?? "classification failed"}`);
+	}
+	const answer = result.answers.tier;
+	const chosen = answer?.type === "choice" && isChatTier(answer.choice) ? byTier.get(answer.choice) : undefined;
+	if (!chosen) {
+		const got = answer?.type === "choice" ? ` "${answer.choice}"` : "";
+		throw new Error(`tier/auto received an unexpected tier${got} from tier/arbiter.`);
+	}
+	return routeCandidate(chosen, previousStateTier !== chosen.tier ? { tier: chosen.tier } : undefined);
+}
+
 function registerVirtualModels(pi: ExtensionAPI, registry?: ExtensionContext["modelRegistry"]): void {
 	const config = readConfig();
+	pi.registerVirtualModel<AutoState>({
+		provider: PROVIDER,
+		id: AUTO,
+		name: tierLabel(AUTO),
+		thinkingLevels: autoThinkingLevels(config, registry),
+		route: (request, ctx) => routeAuto(request, ctx),
+	});
 	for (const tier of CHAT_TIERS) {
 		pi.registerVirtualModel({
 			provider: PROVIDER,
@@ -155,11 +336,19 @@ async function classifyArbiter(
 	context: ClassifierContext,
 	options?: ClassifierOptions,
 ): Promise<ClassifierResult> {
+	return classifyViaRegistry(currentRegistry, model, context, options);
+}
+
+async function classifyViaRegistry(
+	registry: ExtensionContext["modelRegistry"] | undefined,
+	model: ClassifierModel<ClassifierApi>,
+	context: ClassifierContext,
+	options?: ClassifierOptions,
+): Promise<ClassifierResult> {
 	const target = readConfig().arbiter;
 	if (!target) {
 		return classifierErrorResult(model, new Error("tier/arbiter is not configured. Run: /tier arbiter <provider>/<model>"));
 	}
-	const registry = currentRegistry;
 	if (!registry) {
 		return classifierErrorResult(model, new Error("tier/arbiter cannot classify yet because the model registry is not available."));
 	}
@@ -189,7 +378,7 @@ function chatUnavailableStream(model: Model<Api>, signal?: AbortSignal) {
 	return lazyStream(
 		model,
 		async () => {
-			throw new Error(`tier/${model.id} is not a physical chat model; use tier/maximus, tier/medius, or tier/minimus.`);
+			throw new Error(`tier/${model.id} is not a physical chat model; use tier/auto, tier/maximus, tier/medius, or tier/minimus.`);
 		},
 		undefined,
 		signal,
@@ -341,10 +530,19 @@ async function editTier(pi: ExtensionAPI, ctx: ExtensionCommandContext, config: 
 	editing = true;
 	try {
 		while (true) {
-			const options = TIERS.map((tier) => `${tierLabel(tier)} → ${formatTarget(config[tier])}`);
+			const options = PAGE_TIERS.map((tier) =>
+				tier === AUTO ? AUTO_PAGE_LABEL : `${tierLabel(tier)} → ${formatTarget(config[tier])}`,
+			);
 			const picked = await ctx.ui.select("Tier models — select a tier to change", options);
-			const tier = picked ? TIERS[options.indexOf(picked)] : undefined;
+			const tier = picked ? PAGE_TIERS[options.indexOf(picked)] : undefined;
 			if (!tier) return;
+			if (tier === AUTO) {
+				ctx.ui.notify(
+					"Tier Auto is automatic: Tier Arbiter chooses among configured maximus, medius, and minimus tiers. No configuration is needed.",
+					"info",
+				);
+				continue;
+			}
 			if (tier === ARBITER) {
 				const candidates = (await ctx.modelRegistry.getAvailableOfType("classifier")).filter((m) => m.provider !== PROVIDER);
 				const arbiterOptions = [ARBITER_NONE_LABEL, ...candidates.map((m) => `${m.provider}/${m.id}`)];
@@ -395,20 +593,29 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.registerCommand("tier", {
-		description: "Show or set the physical models behind tier/maximus, tier/medius, tier/minimus, and tier/arbiter",
+		description: "Show or set the physical models behind tier/auto, tier/maximus, tier/medius, tier/minimus, and tier/arbiter",
 		handler: async (args: string, ctx: ExtensionCommandContext) => {
 			currentRegistry = ctx.modelRegistry;
 			const config = readConfig();
 			const [tierArg, spec] = args.trim().split(/\s+/).filter(Boolean);
 			if (!tierArg) {
-				const lines = TIERS.map((t) => `  ${tierLabel(t)}: ${formatTarget(config[t])}`);
+				const lines = [
+					`  ${tierLabel(AUTO)}: automatic (via ${tierLabel(ARBITER)})`,
+					...TIERS.map((t) => `  ${tierLabel(t)}: ${formatTarget(config[t])}`),
+				];
 				if (!ctx.hasUI) return ctx.ui.notify(`Tier models (${CONFIG_PATH})\n${lines.join("\n")}`, "info");
 				return editTier(pi, ctx, config);
 			}
 			if (tierArg === "reset") {
 				writeConfig({});
 				refreshTierModels(pi, ctx.modelRegistry);
-				return ctx.ui.notify("Tier models reset; all tiers are unset.", "info");
+				return ctx.ui.notify("Tier models reset; all tier mappings are unset.", "info");
+			}
+			if (tierArg === AUTO) {
+				return ctx.ui.notify(
+					`${tierLabel(AUTO)} is automatic: ${tierLabel(ARBITER)} chooses among configured maximus, medius, and minimus tiers. No configuration is needed.`,
+					"info",
+				);
 			}
 			if (!isTier(tierArg)) return ctx.ui.notify(`Unknown tier "${tierArg}". Use one of: ${TIERS.join(", ")}`, "warning");
 			if (tierArg === ARBITER) {
