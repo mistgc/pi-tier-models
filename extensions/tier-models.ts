@@ -4,9 +4,10 @@
  * tier/arbiter. Chat requests route to physical models from
  * ~/.pi/agent/tier-models.json; no defaults ship and an empty config is
  * written on first load. Edit mappings with `/tier`. tier/automatus asks
- * tier/arbiter which configured chat tier and supported thinking level should
- * handle each new user task; its thinking level is arbiter-controlled and not
- * selectable from the session.
+ * tier/arbiter which configured chat tier should handle each new user task,
+ * then routes to that tier's physical model with its configured (validated)
+ * thinking level; Automatus's own thinking level is not selectable from the
+ * session.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -77,28 +78,13 @@ const ARBITER_NONE_LABEL = "(none — leave empty)";
 type ChatTierTarget = { provider: string; model: string; thinkingLevel?: Level };
 type ArbiterTarget = { provider: string; model: string };
 type TierConfig = Partial<Record<ChatTier, ChatTierTarget>> & { arbiter?: ArbiterTarget };
-type AutomatusState = { tier: ChatTier; thinkingLevel?: Level };
+type AutomatusState = { tier: ChatTier };
 type AutomatusCandidate = { tier: ChatTier; model: Model<Api>; target: ChatTierTarget };
-
-// Runtime-only cache of the arbiter-selected thinking level per resolved physical
-// target. Keyed by provider + model id (stable identity, independent of display
-// name); cleared whenever tier mappings or the model catalog are refreshed.
-const automatusThinkingCache = new Map<string, Level>();
-const automatusTargetKey = (model: Model<Api>): string => `${model.provider}\0${model.id}`;
 
 const AUTOMATUS_TIER_DESCRIPTIONS: Record<ChatTier, string> = {
 	maximus: "Most capable tier: complex reasoning, architecture, hard debugging, or high-risk work",
 	medius: "Balanced tier: everyday implementation, multi-file changes, and moderate reasoning",
 	minimus: "Fast, economical tier: simple lookups, small edits, routine tasks, and short replies",
-};
-const AUTOMATUS_LEVEL_DESCRIPTIONS: Record<string, string> = {
-	off: "No extended reasoning; fastest and most economical, for simple lookups, tiny edits, or routine replies",
-	minimal: "Very brief reasoning, for straightforward tasks that need only a little thought",
-	low: "Light reasoning, for routine implementation and simple debugging",
-	medium: "Moderate reasoning, for everyday implementation, multi-file changes, and typical analysis",
-	high: "Deep reasoning, for complex reasoning, architecture, hard debugging, or high-risk work",
-	xhigh: "Extra-high reasoning, for very hard problems that benefit from more deliberation",
-	max: "Maximum reasoning, for the hardest problems where quality matters more than cost or latency",
 };
 const AUTOMATUS_TASK_MAX_CHARS = 12_000;
 const AUTOMATUS_CONTEXT_MAX_CHARS = 4_000;
@@ -106,13 +92,6 @@ const AUTOMATUS_CONTEXT_MESSAGES = 4;
 
 const CONFIG_DIR = join(homedir(), ".pi", "agent");
 const CONFIG_PATH = join(CONFIG_DIR, "tier-models.json");
-
-let lastConfigSignature: string | undefined;
-
-function noteConfigSignature(signature: string): void {
-	if (lastConfigSignature !== undefined && lastConfigSignature !== signature) automatusThinkingCache.clear();
-	lastConfigSignature = signature;
-}
 
 function readConfig(): TierConfig {
 	try {
@@ -126,10 +105,8 @@ function readConfig(): TierConfig {
 		if (arbiter && typeof arbiter.provider === "string" && typeof arbiter.model === "string") {
 			config.arbiter = { provider: arbiter.provider, model: arbiter.model };
 		}
-		noteConfigSignature(JSON.stringify(config));
 		return config;
 	} catch {
-		noteConfigSignature("{}");
 		return {};
 	}
 }
@@ -179,55 +156,20 @@ function modelThinkingLevels(model: Model<Api>): readonly Level[] {
 	return getSupportedThinkingLevels(model) as Level[];
 }
 
-function fallbackAutomatusThinkingLevel(candidate: AutomatusCandidate): Level {
+function automatusThinkingLevel(candidate: AutomatusCandidate): Level {
 	const supported = modelThinkingLevels(candidate.model);
 	if (supported.length === 0) return "off";
 	const configured = candidate.target.thinkingLevel;
-	if (configured) {
+	if (configured !== undefined) {
 		if (supported.includes(configured)) return configured;
-		const clampedConfigured = clampThinkingLevel(candidate.model, configured);
-		if (supported.includes(clampedConfigured)) return clampedConfigured;
+		if (isLevel(configured)) {
+			const clampedConfigured = clampThinkingLevel(candidate.model, configured);
+			if (supported.includes(clampedConfigured)) return clampedConfigured;
+		}
 	}
 	const clampedDefault = clampThinkingLevel(candidate.model, "medium");
 	if (supported.includes(clampedDefault)) return clampedDefault;
 	return supported[0]!;
-}
-
-function normalizeAutomatusThinkingLevel(candidate: AutomatusCandidate, choice: string | undefined): Level {
-	const supported = modelThinkingLevels(candidate.model);
-	if (supported.length === 0) return "off";
-	if (choice) {
-		if (supported.includes(choice as Level)) return choice as Level;
-		const clamped = clampThinkingLevel(candidate.model, choice as Level);
-		if (supported.includes(clamped)) return clamped;
-	}
-	return fallbackAutomatusThinkingLevel(candidate);
-}
-
-function automatusStateThinkingLevel(candidate: AutomatusCandidate, state: AutomatusState | undefined): Level {
-	const chosen = state?.thinkingLevel;
-	if (state?.tier === candidate.tier && chosen && modelThinkingLevels(candidate.model).includes(chosen)) return chosen;
-	const cached = automatusThinkingCache.get(automatusTargetKey(candidate.model));
-	if (cached && modelThinkingLevels(candidate.model).includes(cached)) return cached;
-	return fallbackAutomatusThinkingLevel(candidate);
-}
-
-function automatusLevelCriterion(model: Model<Api>, level: string, index: number, count: number): string {
-	const mapped = model.thinkingLevelMap?.[level as Level];
-	const mappedNote = typeof mapped === "string" && mapped !== level ? ` Provider effort value: "${mapped}".` : "";
-	const description =
-		AUTOMATUS_LEVEL_DESCRIPTIONS[level] ??
-		`Model-specific thinking level "${level}" (${index === 0 ? "first" : index === count - 1 ? "last" : `option ${index + 1}`} of ${count} supported levels)`;
-	return `${level}: ${description}.${mappedNote}`;
-}
-
-function automatusThinkingCriteria(candidate: AutomatusCandidate): Record<string, string> {
-	const levels = modelThinkingLevels(candidate.model);
-	const criteria: Record<string, string> = {};
-	levels.forEach((level, index) => {
-		criteria[level] = automatusLevelCriterion(candidate.model, level, index, levels.length);
-	});
-	return criteria;
 }
 
 function automatusCriteria(candidates: readonly AutomatusCandidate[]): Record<string, string> {
@@ -286,16 +228,15 @@ async function routeAutomatus(request: ModelRouteRequest<AutomatusState>, ctx: E
 		);
 	}
 	const byTier = new Map(candidates.map((candidate) => [candidate.tier, candidate]));
-	const routeCandidate = (candidate: AutomatusCandidate, thinkingLevel: Level, state?: AutomatusState): ModelRoute<AutomatusState> => ({
+	const routeCandidate = (candidate: AutomatusCandidate, state?: AutomatusState): ModelRoute<AutomatusState> => ({
 		model: candidate.model,
-		thinkingLevel,
+		// Automatus never forwards the session thinking level; use the selected
+		// tier's configured level, validated against the resolved physical model.
+		thinkingLevel: automatusThinkingLevel(candidate),
 		...(state ? { state } : {}),
 	});
 	// A single usable tier needs no decision, so Automatus works without an arbiter.
-	if (candidates.length === 1) {
-		const only = candidates[0]!;
-		return routeCandidate(only, fallbackAutomatusThinkingLevel(only));
-	}
+	if (candidates.length === 1) return routeCandidate(candidates[0]!);
 
 	const candidateForModel = (model: Model<Api> | undefined): AutomatusCandidate | undefined =>
 		model
@@ -304,21 +245,20 @@ async function routeAutomatus(request: ModelRouteRequest<AutomatusState>, ctx: E
 
 	if (request.reason === "direct") {
 		const previous = candidateForModel(request.previous?.model);
-		const candidate = previous ?? byTier.get("medius") ?? byTier.get("maximus") ?? candidates[0]!;
-		return routeCandidate(candidate, automatusStateThinkingLevel(candidate, request.state));
+		return routeCandidate(previous ?? byTier.get("medius") ?? byTier.get("maximus") ?? candidates[0]!);
 	}
 	if (request.reason === "retry") {
 		const failed = candidateForModel(request.failed?.model);
-		if (failed) return routeCandidate(failed, automatusStateThinkingLevel(failed, request.state));
+		if (failed) return routeCandidate(failed);
 	}
 
 	const previousStateTier = request.state && isChatTier(request.state.tier) ? request.state.tier : undefined;
 	const stateCandidate = previousStateTier ? byTier.get(previousStateTier) : undefined;
 	if (request.reason !== "user") {
 		// Keep tool follow-ups and retries on the tier chosen for this turn.
-		if (stateCandidate) return routeCandidate(stateCandidate, automatusStateThinkingLevel(stateCandidate, request.state));
+		if (stateCandidate) return routeCandidate(stateCandidate);
 		const previous = candidateForModel(request.previous?.model);
-		if (previous) return routeCandidate(previous, automatusStateThinkingLevel(previous, request.state));
+		if (previous) return routeCandidate(previous);
 	}
 
 	const criteria = automatusCriteria(candidates);
@@ -353,51 +293,7 @@ async function routeAutomatus(request: ModelRouteRequest<AutomatusState>, ctx: E
 		const got = answer?.type === "choice" ? ` "${answer.choice}"` : "";
 		throw new Error(`tier/automatus received an unexpected tier${got} from tier/arbiter.`);
 	}
-
-	const supported = modelThinkingLevels(chosen.model);
-	const cacheKey = automatusTargetKey(chosen.model);
-	const cachedLevel = automatusThinkingCache.get(cacheKey);
-	let thinkingLevel: Level | undefined;
-	if (cachedLevel && supported.includes(cachedLevel)) {
-		thinkingLevel = cachedLevel;
-	} else if (cachedLevel) {
-		// The target model's supported levels changed; never reuse a stale level.
-		automatusThinkingCache.delete(cacheKey);
-	}
-	if (!thinkingLevel) {
-		if (supported.length <= 1) {
-			thinkingLevel = supported[0] ?? fallbackAutomatusThinkingLevel(chosen);
-		} else {
-			const levelResult = await classifyViaRegistry(
-				ctx.modelRegistry,
-				arbiterModel(),
-				{
-					state: { ...state, tier: chosen.tier },
-					questions: {
-						thinkingLevel: {
-							type: "choice",
-							instructions: `Which thinking level should ${tierLabel(chosen.tier)} (${chosen.model.provider}/${chosen.model.id}) use for the current user task in \`task\`? Choose the lowest offered level that can do the work well; choose a higher level only for complex reasoning, hard debugging, or high-risk work. The criteria list exactly the thinking levels supported by ${chosen.model.provider}/${chosen.model.id}.`,
-							criteria: automatusThinkingCriteria(chosen),
-						},
-					},
-				},
-				{ signal: request.signal },
-			);
-			if (levelResult.stopReason !== "stop") {
-				if (levelResult.stopReason === "aborted" || request.signal?.aborted) {
-					throw new Error("tier/automatus thinking-level classification via tier/arbiter was aborted.");
-				}
-				throw new Error(`tier/automatus could not choose a thinking level via tier/arbiter: ${levelResult.errorMessage ?? "classification failed"}`);
-			}
-			const levelAnswer = levelResult.answers.thinkingLevel;
-			thinkingLevel = normalizeAutomatusThinkingLevel(chosen, levelAnswer?.type === "choice" ? levelAnswer.choice : undefined);
-		}
-		automatusThinkingCache.set(cacheKey, thinkingLevel);
-	}
-	const nextState = request.state?.tier === chosen.tier && request.state?.thinkingLevel === thinkingLevel
-		? undefined
-		: { tier: chosen.tier, thinkingLevel };
-	return routeCandidate(chosen, thinkingLevel, nextState);
+	return routeCandidate(chosen, previousStateTier !== chosen.tier ? { tier: chosen.tier } : undefined);
 }
 
 function registerVirtualModels(pi: ExtensionAPI, registry?: ExtensionContext["modelRegistry"]): void {
@@ -406,10 +302,11 @@ function registerVirtualModels(pi: ExtensionAPI, registry?: ExtensionContext["mo
 		provider: PROVIDER,
 		id: AUTOMATUS,
 		name: tierLabel(AUTOMATUS),
-		// Automatus thinking is chosen by the arbiter per request, not by the session.
-		// An empty list makes Pi treat the virtual model as non-reasoning: the model
-		// metadata has no selectable levels, /thinking and RPC cannot set a non-off
-		// level, and the router always ignores request.thinkingLevel.
+		// Automatus thinking is never selectable from the session; its route uses
+		// the selected tier's validated configured level. An empty list makes Pi
+		// treat the virtual model as non-reasoning: the model metadata has no
+		// selectable levels, /thinking and RPC cannot set a non-off level, and the
+		// router always ignores request.thinkingLevel.
 		thinkingLevels: [],
 		route: (request, ctx) => routeAutomatus(request, ctx),
 	});
@@ -534,7 +431,6 @@ function createTierProvider(): Provider {
 
 function refreshTierModels(pi: ExtensionAPI, registry?: ExtensionContext["modelRegistry"]): void {
 	if (registry) currentRegistry = registry;
-	automatusThinkingCache.clear();
 	registerVirtualModels(pi, registry);
 	pi.registerProvider(createTierProvider());
 }
@@ -660,7 +556,7 @@ async function editTier(pi: ExtensionAPI, ctx: ExtensionCommandContext, config: 
 			if (!tier) return;
 			if (tier === AUTOMATUS) {
 				ctx.ui.notify(
-					"Tier Automatus is automatic: Tier Arbiter chooses among configured maximus, medius, and minimus tiers and the chosen model's supported thinking level. No configuration is needed.",
+					"Tier Automatus is automatic: Tier Arbiter chooses among configured maximus, medius, and minimus tiers, and the selected tier's configured thinking level is used. No configuration is needed.",
 					"info",
 				);
 				continue;
@@ -735,7 +631,7 @@ export default function (pi: ExtensionAPI) {
 			}
 			if (tierArg === AUTOMATUS) {
 				return ctx.ui.notify(
-					`${tierLabel(AUTOMATUS)} is automatic: ${tierLabel(ARBITER)} chooses among configured maximus, medius, and minimus tiers and the chosen model's supported thinking level. No configuration is needed.`,
+					`${tierLabel(AUTOMATUS)} is automatic: ${tierLabel(ARBITER)} chooses among configured maximus, medius, and minimus tiers, and the selected tier's configured thinking level is used. No configuration is needed.`,
 					"info",
 				);
 			}

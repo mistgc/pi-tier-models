@@ -309,26 +309,6 @@ function classifierChoice(choice: string, confidence = 0.9) {
 	};
 }
 
-function classifierThinkingChoice(choice: string, confidence = 0.9) {
-	return {
-		api: "typesafe-system-one",
-		provider: "typesafe",
-		model: "jev-latest",
-		answers: {
-			thinkingLevel: { type: "choice", choice, probabilities: { [choice]: confidence }, confidence },
-		},
-		stopReason: "stop",
-		timestamp: 1,
-	};
-}
-
-function automatusClassifier(tierChoice: string, thinkingChoice: string) {
-	return (_model: unknown, context: unknown) => {
-		const questions = (context as { questions: Record<string, unknown> }).questions;
-		return questions.tier ? classifierChoice(tierChoice) : classifierThinkingChoice(thinkingChoice);
-	};
-}
-
 describe("tier-models registration", () => {
 	it("registers exactly tier/automatus, tier/maximus, tier/medius, tier/minimus and starts with an empty config", async () => {
 		const { virtualModels } = await loadExtension();
@@ -1094,9 +1074,9 @@ const arbiterContext = {
 
 describe("tier/automatus automatic routing", () => {
 	const automatusConfig = {
-		maximus: { provider: "openai-codex", model: "gpt-6.3-astra" },
-		medius: { provider: "opencode-go", model: "glm-5.4" },
-		minimus: { provider: "opencode-go", model: "minimus-1" },
+		maximus: { provider: "openai-codex", model: "gpt-6.3-astra", thinkingLevel: "high" },
+		medius: { provider: "opencode-go", model: "glm-5.4", thinkingLevel: "low" },
+		minimus: { provider: "opencode-go", model: "minimus-1", thinkingLevel: "minimal" },
 		arbiter: { provider: "opencode-go", model: "jev-1.14" },
 	};
 
@@ -1111,18 +1091,18 @@ describe("tier/automatus automatic routing", () => {
 		return { maximus, medius, minimus, arbiter, registry, ctx, classify };
 	}
 
-	it("routes a user request to the tier and thinking level chosen by the configured arbiter and stores both in router state", async () => {
+	it("routes a new user request to the tier chosen by the configured arbiter with that tier's saved thinking level in one classification", async () => {
 		const maximus = makeModel("openai-codex", "gpt-6.3-astra");
 		const medius = makeModel("opencode-go", "glm-5.4");
 		const minimus = makeModel("opencode-go", "minimus-1");
 		const arbiter = makeClassifier("opencode-go", "jev-1.14");
-		const registry = createRegistry([maximus, medius, minimus, arbiter], undefined, automatusClassifier("minimus", "low"));
+		const registry = createRegistry([maximus, medius, minimus, arbiter], undefined, () => classifierChoice("minimus"));
 		const ctx = createContext(registry, createUi().ui, false);
 		const classify = registry.classify as unknown as ReturnType<typeof vi.fn>;
 		const signal = new AbortController().signal;
 		const { tiers } = await loadExtension({ withConfig: automatusConfig });
 		const request = automatusRouteRequest({
-			thinkingLevel: "high",
+			thinkingLevel: "max",
 			signal,
 			messages: [
 				{ role: "system", content: "system prompt", timestamp: 1 },
@@ -1135,9 +1115,10 @@ describe("tier/automatus automatic routing", () => {
 		const outcome = await tiers.get("automatus")!.route(request, ctx);
 
 		expect(outcome.model).toBe(minimus);
-		expect(outcome.thinkingLevel).toBe("low");
-		expect(outcome.state).toEqual({ tier: "minimus", thinkingLevel: "low" });
-		expect(classify).toHaveBeenCalledTimes(2);
+		expect(outcome.thinkingLevel).toBe("minimal");
+		expect(outcome.state).toEqual({ tier: "minimus" });
+		expect(tiers.get("automatus")!.thinkingLevels).toEqual([]);
+		expect(classify).toHaveBeenCalledTimes(1);
 		const [target, context, options] = classify.mock.calls[0]!;
 		expect(target).toBe(arbiter);
 		expect(options).toEqual({ signal });
@@ -1148,33 +1129,78 @@ describe("tier/automatus automatic routing", () => {
 		expect(classifierContext.state.task).toBe("Now fix the small typo in README");
 		expect(classifierContext.state.context).toContain("Design a sync engine for offline edits");
 		expect(classifierContext.state.context).toContain("A queue-based design fits.");
+		// Arbiter is asked only to choose the tier; thinking levels come from /tier config.
+		expect(Object.keys(classifierContext.questions)).toEqual(["tier"]);
 		const question = classifierContext.questions.tier!;
 		expect(question.type).toBe("choice");
 		expect(Object.keys(question.criteria)).toEqual(["maximus", "medius", "minimus"]);
 		expect(question.criteria.maximus).toContain("openai-codex/gpt-6.3-astra");
 		expect(question.criteria.medius).toContain("opencode-go/glm-5.4");
 		expect(question.criteria.minimus).toContain("opencode-go/minimus-1");
-
-		const [levelTarget, levelContext, levelOptions] = classify.mock.calls[1]!;
-		expect(levelTarget).toBe(arbiter);
-		expect(levelOptions).toEqual({ signal });
-		const levelClassifierContext = levelContext as {
-			state: Record<string, unknown>;
-			questions: Record<string, { type: string; criteria: Record<string, string>; instructions: string }>;
-		};
-		expect(levelClassifierContext.state.task).toBe("Now fix the small typo in README");
-		expect(levelClassifierContext.state.tier).toBe("minimus");
-		const levelQuestion = levelClassifierContext.questions.thinkingLevel!;
-		expect(levelQuestion.type).toBe("choice");
-		const expectedLevels = getSupportedThinkingLevels(minimus as unknown as Model<Api>);
-		expect(expectedLevels).toEqual(["off", "minimal", "low", "medium", "high"]);
-		expect(Object.keys(levelQuestion.criteria)).toEqual(expectedLevels);
-		for (const level of expectedLevels) expect(levelQuestion.criteria[level]).toBeTruthy();
-		expect(levelQuestion.instructions).toContain("opencode-go/minimus-1");
-		expect(levelQuestion.instructions).toContain("exactly");
 	});
 
-	it("only offers configured tiers with available credentials and sticks to the chosen tier and selected thinking level for follow-ups", async () => {
+	it("uses each tier's own configured target model and thinking level when selected by the arbiter", async () => {
+		const maximus = makeModel("openai-codex", "gpt-6.3-astra");
+		const medius = makeModel("opencode-go", "glm-5.4");
+		const minimus = makeModel("opencode-go", "minimus-1");
+		const arbiter = makeClassifier("opencode-go", "jev-1.14");
+		let selectedTier = "maximus";
+		const registry = createRegistry([maximus, medius, minimus, arbiter], undefined, () => classifierChoice(selectedTier));
+		const ctx = createContext(registry, createUi().ui, false);
+		const classify = registry.classify as unknown as ReturnType<typeof vi.fn>;
+		const { tiers } = await loadExtension({ withConfig: automatusConfig });
+		const automatus = tiers.get("automatus")!;
+
+		const cases = [
+			["maximus", maximus, "high"],
+			["medius", medius, "low"],
+			["minimus", minimus, "minimal"],
+		] as const;
+		for (const [tier, model, level] of cases) {
+			selectedTier = tier;
+			const outcome = await automatus.route(automatusRouteRequest({ thinkingLevel: "max" }), ctx);
+			expect(outcome.model).toBe(model);
+			expect(outcome.thinkingLevel).toBe(level);
+			expect(outcome.state).toEqual({ tier });
+		}
+		expect(classify).toHaveBeenCalledTimes(3);
+		for (const call of classify.mock.calls) {
+			expect(Object.keys((call[1] as { questions: Record<string, unknown> }).questions)).toEqual(["tier"]);
+		}
+	});
+
+	it("routes two tiers sharing the same physical model with their own configured thinking levels", async () => {
+		const shared = makeModel("openai-codex", "shared-model");
+		const minimus = makeModel("opencode-go", "minimus-1");
+		const arbiter = makeClassifier("opencode-go", "jev-1.14");
+		let selectedTier = "maximus";
+		const registry = createRegistry([shared, minimus, arbiter], undefined, () => classifierChoice(selectedTier));
+		const ctx = createContext(registry, createUi().ui, false);
+		const classify = registry.classify as unknown as ReturnType<typeof vi.fn>;
+		const { tiers } = await loadExtension({
+			withConfig: {
+				maximus: { provider: "openai-codex", model: "shared-model", thinkingLevel: "high" },
+				medius: { provider: "openai-codex", model: "shared-model", thinkingLevel: "low" },
+				minimus: { provider: "opencode-go", model: "minimus-1", thinkingLevel: "minimal" },
+				arbiter: { provider: "opencode-go", model: "jev-1.14" },
+			},
+		});
+		const automatus = tiers.get("automatus")!;
+
+		const high = await automatus.route(automatusRouteRequest({ thinkingLevel: "minimal" }), ctx);
+		expect(high.model).toBe(shared);
+		expect(high.thinkingLevel).toBe("high");
+		expect(high.state).toEqual({ tier: "maximus" });
+
+		selectedTier = "medius";
+		const low = await automatus.route(automatusRouteRequest({ thinkingLevel: "high" }), ctx);
+		expect(low.model).toBe(shared);
+		expect(low.thinkingLevel).toBe("low");
+		expect(low.state).toEqual({ tier: "medius" });
+		expect(classify).toHaveBeenCalledTimes(2);
+	});
+
+	it("only offers configured tiers with available credentials and sticks to the chosen tier and its configured level for follow-ups", async () => {
 		const maximus = makeModel("openai-codex", "gpt-6.3-astra");
 		const noAuth = makeModel("noauth", "other-model");
 		const minimus = makeModel("opencode-go", "minimus-1");
@@ -1182,14 +1208,14 @@ describe("tier/automatus automatic routing", () => {
 		const registry = createRegistry(
 			[maximus, noAuth, minimus, arbiter],
 			["openai-codex", "opencode-go"],
-			automatusClassifier("minimus", "low"),
+			() => classifierChoice("minimus"),
 		);
 		const ctx = createContext(registry, createUi().ui, false);
 		const { tiers } = await loadExtension({
 			withConfig: {
-				maximus: { provider: "openai-codex", model: "gpt-6.3-astra" },
-				medius: { provider: "noauth", model: "other-model" },
-				minimus: { provider: "opencode-go", model: "minimus-1" },
+				maximus: { provider: "openai-codex", model: "gpt-6.3-astra", thinkingLevel: "high" },
+				medius: { provider: "noauth", model: "other-model", thinkingLevel: "low" },
+				minimus: { provider: "opencode-go", model: "minimus-1", thinkingLevel: "minimal" },
 				arbiter: { provider: "opencode-go", model: "jev-1.14" },
 			},
 		});
@@ -1198,95 +1224,102 @@ describe("tier/automatus automatic routing", () => {
 
 		const outcome = await automatus.route(automatusRouteRequest(), ctx);
 		expect(outcome.model).toBe(minimus);
-		expect(outcome.thinkingLevel).toBe("low");
-		expect(outcome.state).toEqual({ tier: "minimus", thinkingLevel: "low" });
+		expect(outcome.thinkingLevel).toBe("minimal");
+		expect(outcome.state).toEqual({ tier: "minimus" });
 		const context = classify.mock.calls[0]![1] as { questions: { tier: { criteria: Record<string, string> } } };
 		expect(Object.keys(context.questions.tier.criteria)).toEqual(["maximus", "minimus"]);
 
 		const followUp = await automatus.route(
 			automatusRouteRequest({
 				reason: "continuation",
-				state: { tier: "minimus", thinkingLevel: "low" },
+				state: { tier: "minimus" },
 				thinkingLevel: "max",
 				messages: [userMessage("Continue after tools")],
 			}),
 			ctx,
 		);
 		expect(followUp.model).toBe(minimus);
-		expect(followUp.thinkingLevel).toBe("low");
+		expect(followUp.thinkingLevel).toBe("minimal");
 		expect(followUp.state).toBeUndefined();
-		expect(classify).toHaveBeenCalledTimes(2);
+		expect(classify).toHaveBeenCalledTimes(1);
 	});
 
-	it("reclassifies the tier on each new user request, caches the thinking level per target, and only stores state when tier or level changes", async () => {
-		const { maximus, ctx, classify } = automatusFixture(automatusClassifier("maximus", "high"));
+	it("reclassifies the tier once on each new user request and only stores state when the tier changes", async () => {
+		const { maximus, ctx, classify } = automatusFixture(() => classifierChoice("maximus"));
 		const { tiers } = await loadExtension({ withConfig: automatusConfig });
 		const automatus = tiers.get("automatus")!;
 
 		const switched = await automatus.route(
-			automatusRouteRequest({ state: { tier: "medius", thinkingLevel: "high" }, thinkingLevel: "minimal" }),
+			automatusRouteRequest({ state: { tier: "medius" }, thinkingLevel: "minimal" }),
 			ctx,
 		);
 		expect(switched.model).toBe(maximus);
 		expect(switched.thinkingLevel).toBe("high");
-		expect(switched.state).toEqual({ tier: "maximus", thinkingLevel: "high" });
-		expect(classify).toHaveBeenCalledTimes(2);
+		expect(switched.state).toEqual({ tier: "maximus" });
+		expect(classify).toHaveBeenCalledTimes(1);
 
 		const same = await automatus.route(
-			automatusRouteRequest({ state: { tier: "maximus", thinkingLevel: "high" }, thinkingLevel: "max" }),
+			automatusRouteRequest({ state: { tier: "maximus" }, thinkingLevel: "max" }),
 			ctx,
 		);
 		expect(same.model).toBe(maximus);
 		expect(same.thinkingLevel).toBe("high");
 		expect(same.state).toBeUndefined();
-		expect(classify).toHaveBeenCalledTimes(3);
-		const thirdCall = classify.mock.calls[2]![1] as { questions: Record<string, unknown> };
-		expect(thirdCall.questions.tier).toBeDefined();
-		expect(thirdCall.questions.thinkingLevel).toBeUndefined();
+		expect(classify).toHaveBeenCalledTimes(2);
+		for (const call of classify.mock.calls) {
+			expect(Object.keys((call[1] as { questions: Record<string, unknown> }).questions)).toEqual(["tier"]);
+		}
 	});
 
-	it("keeps follow-ups and retries on the selected or failed physical model using the router-selected level without reclassifying", async () => {
+	it("keeps follow-ups and retries on the selected or failed tier's model and configured level without reclassifying", async () => {
 		const { maximus, medius, minimus, ctx, classify } = automatusFixture();
 		const { tiers } = await loadExtension({ withConfig: automatusConfig });
 		const automatus = tiers.get("automatus")!;
 
 		const fromState = await automatus.route(
-			automatusRouteRequest({
-				reason: "continuation",
-				state: { tier: "medius", thinkingLevel: "low" },
-				thinkingLevel: "max",
-			}),
+			automatusRouteRequest({ reason: "continuation", state: { tier: "medius" }, thinkingLevel: "max" }),
 			ctx,
 		);
 		expect(fromState.model).toBe(medius);
 		expect(fromState.thinkingLevel).toBe("low");
 
+		const fromLegacyState = await automatus.route(
+			automatusRouteRequest({
+				reason: "continuation",
+				state: { tier: "medius", thinkingLevel: "max" } as unknown as { tier: "medius" },
+				thinkingLevel: "off",
+			}),
+			ctx,
+		);
+		expect(fromLegacyState.model).toBe(medius);
+		expect(fromLegacyState.thinkingLevel).toBe("low");
+
 		const fromPrevious = await automatus.route(
 			automatusRouteRequest({
 				reason: "continuation",
-				thinkingLevel: "max",
+				thinkingLevel: "off",
 				previous: { model: maximus, thinkingLevel: "low" },
 				messages: [userMessage("Continue")],
 			}),
 			ctx,
 		);
 		expect(fromPrevious.model).toBe(maximus);
-		expect(fromPrevious.thinkingLevel).toBe("medium");
+		expect(fromPrevious.thinkingLevel).toBe("high");
 
 		const retryFailed = await automatus.route(
 			automatusRouteRequest({
 				reason: "retry",
-				state: { tier: "minimus", thinkingLevel: "low" },
+				state: { tier: "medius" },
 				thinkingLevel: "max",
 				failed: { model: minimus, thinkingLevel: "high", message: { role: "assistant" } },
 			}),
 			ctx,
 		);
 		expect(retryFailed.model).toBe(minimus);
-		expect(retryFailed.thinkingLevel).toBe("low");
+		expect(retryFailed.thinkingLevel).toBe("minimal");
 
 		const retryWithoutFailedModel = await automatus.route(
-			automatusRouteRequest({ reason: "retry", state: { tier: "medius", thinkingLevel: "low" }, thinkingLevel: "max" }),
+			automatusRouteRequest({ reason: "retry", state: { tier: "medius" }, thinkingLevel: "off" }),
 			ctx,
 		);
 		expect(retryWithoutFailedModel.model).toBe(medius);
@@ -1294,7 +1327,7 @@ describe("tier/automatus automatic routing", () => {
 		expect(classify).not.toHaveBeenCalled();
 	});
 
-	it("routes direct requests to the previous or default configured tier with a safe fallback level without classifying", async () => {
+	it("routes direct requests to the previous or default configured tier with its configured level without classifying", async () => {
 		const { medius, minimus, ctx, classify } = automatusFixture();
 		const { tiers } = await loadExtension({ withConfig: automatusConfig });
 		const automatus = tiers.get("automatus")!;
@@ -1308,7 +1341,7 @@ describe("tier/automatus automatic routing", () => {
 			ctx,
 		);
 		expect(defaultDirect.model).toBe(medius);
-		expect(defaultDirect.thinkingLevel).toBe("medium");
+		expect(defaultDirect.thinkingLevel).toBe("low");
 
 		const previousDirect = await automatus.route(
 			automatusRouteRequest({
@@ -1319,18 +1352,18 @@ describe("tier/automatus automatic routing", () => {
 			ctx,
 		);
 		expect(previousDirect.model).toBe(minimus);
-		expect(previousDirect.thinkingLevel).toBe("medium");
+		expect(previousDirect.thinkingLevel).toBe("minimal");
 		expect(classify).not.toHaveBeenCalled();
 	});
 
-	it("routes directly when only one chat tier is usable, ignoring the user thinking level without needing the arbiter", async () => {
+	it("routes directly when only one chat tier is usable, using its configured level without needing the arbiter", async () => {
 		const maximus = makeModel("openai-codex", "gpt-6.3-astra");
 		const noAuth = makeModel("noauth", "glm-5.4");
 		const registry = createRegistry([maximus, noAuth], ["openai-codex"]);
 		const ctx = createContext(registry, createUi().ui, false);
 		const { tiers } = await loadExtension({
 			withConfig: {
-				maximus: { provider: "openai-codex", model: "gpt-6.3-astra" },
+				maximus: { provider: "openai-codex", model: "gpt-6.3-astra", thinkingLevel: "high" },
 				medius: { provider: "noauth", model: "glm-5.4" },
 			},
 		});
@@ -1338,12 +1371,12 @@ describe("tier/automatus automatic routing", () => {
 		const outcome = await tiers.get("automatus")!.route(automatusRouteRequest({ thinkingLevel: "low" }), ctx);
 
 		expect(outcome.model).toBe(maximus);
-		expect(outcome.thinkingLevel).toBe("medium");
+		expect(outcome.thinkingLevel).toBe("high");
 		expect(outcome.state).toBeUndefined();
 		expect((registry.classify as unknown as ReturnType<typeof vi.fn>)).not.toHaveBeenCalled();
 	});
 
-	it("clamps the configured tier fallback level to a single usable target's supported levels", async () => {
+	it("clamps a stale configured level to a single usable target's supported levels", async () => {
 		const limited = makeModel("openai-codex", "two-level", {
 			thinkingLevelMap: { minimal: null, low: null, medium: null, xhigh: null, max: null },
 		});
@@ -1364,6 +1397,177 @@ describe("tier/automatus automatic routing", () => {
 		expect(outcome.thinkingLevel).toBe("high");
 	});
 
+	it("validates configured levels against the chosen target and falls back safely when missing, stale, unsupported, or invalid", async () => {
+		const limited = makeModel("openai-codex", "limited-levels", {
+			thinkingLevelMap: { minimal: null, low: null, medium: null, xhigh: null, max: null },
+		});
+		const plain = makeModel("opencode-go", "plain-model", { reasoning: false });
+		const arbiter = makeClassifier("opencode-go", "jev-1.14");
+		let selectedTier = "maximus";
+		const registry = createRegistry([limited, plain, arbiter], undefined, () => classifierChoice(selectedTier));
+		const ctx = createContext(registry, createUi().ui, false);
+		const { tiers } = await loadExtension({
+			withConfig: {
+				maximus: { provider: "openai-codex", model: "limited-levels" },
+				minimus: { provider: "opencode-go", model: "plain-model", thinkingLevel: "high" },
+				arbiter: { provider: "opencode-go", model: "jev-1.14" },
+			},
+		});
+		const automatus = tiers.get("automatus")!;
+		expect(getSupportedThinkingLevels(limited as unknown as Model<Api>)).toEqual(["off", "high"]);
+		expect(getSupportedThinkingLevels(plain as unknown as Model<Api>)).toEqual(["off"]);
+
+		const missing = await automatus.route(automatusRouteRequest({ thinkingLevel: "low" }), ctx);
+		expect(missing.model).toBe(limited);
+		expect(missing.thinkingLevel).toBe("high");
+
+		writeTierConfig({
+			maximus: { provider: "openai-codex", model: "limited-levels", thinkingLevel: "max" },
+			minimus: { provider: "opencode-go", model: "plain-model", thinkingLevel: "high" },
+			arbiter: { provider: "opencode-go", model: "jev-1.14" },
+		});
+		const stale = await automatus.route(automatusRouteRequest({ thinkingLevel: "off" }), ctx);
+		expect(stale.thinkingLevel).toBe("high");
+
+		writeTierConfig({
+			maximus: { provider: "openai-codex", model: "limited-levels", thinkingLevel: "turbo" },
+			minimus: { provider: "opencode-go", model: "plain-model", thinkingLevel: "high" },
+			arbiter: { provider: "opencode-go", model: "jev-1.14" },
+		});
+		const invalid = await automatus.route(automatusRouteRequest({ thinkingLevel: "max" }), ctx);
+		expect(invalid.thinkingLevel).toBe("high");
+
+		selectedTier = "minimus";
+		const plainResult = await automatus.route(automatusRouteRequest({ thinkingLevel: "max" }), ctx);
+		expect(plainResult.model).toBe(plain);
+		expect(plainResult.thinkingLevel).toBe("off");
+	});
+
+	it("validates configured levels against model-specific supported thinking levels", async () => {
+		const custom = makeModel("openai-codex", "custom-levels");
+		thinkingState.override = (model) => (model.id === "custom-levels" ? ["off", "fast", "deep"] : undefined);
+		const arbiter = makeClassifier("opencode-go", "jev-1.14");
+		const registry = createRegistry([custom, arbiter], undefined, () => classifierChoice("maximus"));
+		const ctx = createContext(registry, createUi().ui, false);
+		const { tiers } = await loadExtension({
+			withConfig: {
+				maximus: { provider: "openai-codex", model: "custom-levels", thinkingLevel: "deep" },
+				arbiter: { provider: "opencode-go", model: "jev-1.14" },
+			},
+		});
+		const automatus = tiers.get("automatus")!;
+
+		const configured = await automatus.route(automatusRouteRequest({ thinkingLevel: "max" }), ctx);
+		expect(configured.model).toBe(custom);
+		expect(configured.thinkingLevel).toBe("deep");
+
+		writeTierConfig({
+			maximus: { provider: "openai-codex", model: "custom-levels", thinkingLevel: "high" },
+			arbiter: { provider: "opencode-go", model: "jev-1.14" },
+		});
+		const unsupported = await automatus.route(automatusRouteRequest({ thinkingLevel: "deep" }), ctx);
+		expect(unsupported.thinkingLevel).toBe("off");
+
+		writeTierConfig({
+			maximus: { provider: "openai-codex", model: "custom-levels" },
+			arbiter: { provider: "opencode-go", model: "jev-1.14" },
+		});
+		const missing = await automatus.route(automatusRouteRequest({ thinkingLevel: "deep" }), ctx);
+		expect(missing.thinkingLevel).toBe("off");
+	});
+
+	it("reflects /tier mapping and thinking-level saves on subsequent Automatus routes without stale values", async () => {
+		const modelA = makeModel("p1", "model-a");
+		const modelB = makeModel("p1", "model-b");
+		const medius = makeModel("p2", "medius");
+		const arbiter = makeClassifier("opencode-go", "jev-1.14");
+		const registry = createRegistry([modelA, modelB, medius, arbiter], undefined, () => classifierChoice("maximus"));
+		const { ui } = createUi();
+		const ctx = createContext(registry, ui, false);
+		const { tiers, command } = await loadExtension({
+			withConfig: {
+				maximus: { provider: "p1", model: "model-a", thinkingLevel: "low" },
+				medius: { provider: "p2", model: "medius", thinkingLevel: "high" },
+				arbiter: { provider: "opencode-go", model: "jev-1.14" },
+			},
+		});
+		const classify = registry.classify as unknown as ReturnType<typeof vi.fn>;
+		const automatus = tiers.get("automatus")!;
+
+		const first = await automatus.route(automatusRouteRequest({ thinkingLevel: "max" }), ctx);
+		expect(first.model).toBe(modelA);
+		expect(first.thinkingLevel).toBe("low");
+		expect(first.state).toEqual({ tier: "maximus" });
+		expect(classify).toHaveBeenCalledTimes(1);
+
+		await command.handler("maximus p1/model-a:high", ctx);
+		const refreshedContinuation = await automatus.route(
+			automatusRouteRequest({ reason: "continuation", state: { tier: "maximus" }, thinkingLevel: "low" }),
+			ctx,
+		);
+		expect(refreshedContinuation.model).toBe(modelA);
+		expect(refreshedContinuation.thinkingLevel).toBe("high");
+		expect(classify).toHaveBeenCalledTimes(1);
+
+		const refreshedUser = await automatus.route(automatusRouteRequest({ state: { tier: "maximus" }, thinkingLevel: "low" }), ctx);
+		expect(refreshedUser.model).toBe(modelA);
+		expect(refreshedUser.thinkingLevel).toBe("high");
+		expect(classify).toHaveBeenCalledTimes(2);
+
+		await command.handler("maximus p1/model-b:low", ctx);
+		const mapped = await automatus.route(automatusRouteRequest({ state: { tier: "maximus" }, thinkingLevel: "max" }), ctx);
+		expect(mapped.model).toBe(modelB);
+		expect(mapped.thinkingLevel).toBe("low");
+		expect(classify).toHaveBeenCalledTimes(3);
+
+		await command.handler("maximus p1/model-a:high", ctx);
+		const back = await automatus.route(automatusRouteRequest({ state: { tier: "maximus" }, thinkingLevel: "low" }), ctx);
+		expect(back.model).toBe(modelA);
+		expect(back.thinkingLevel).toBe("high");
+		expect(classify).toHaveBeenCalledTimes(4);
+	});
+
+	it("ignores session and RPC thinking-level requests and never forwards them through Automatus", async () => {
+		const { maximus, ctx, classify } = automatusFixture(() => classifierChoice("maximus"));
+		const { tiers } = await loadExtension({ withConfig: automatusConfig });
+		const automatus = tiers.get("automatus")!;
+
+		for (const thinkingLevel of LEVELS) {
+			const outcome = await automatus.route(automatusRouteRequest({ thinkingLevel }), ctx);
+			expect(outcome.model).toBe(maximus);
+			expect(outcome.thinkingLevel).toBe("high");
+		}
+		for (const call of classify.mock.calls) {
+			expect(Object.keys((call[1] as { questions: Record<string, unknown> }).questions)).toEqual(["tier"]);
+		}
+		expect(classify).toHaveBeenCalledTimes(LEVELS.length);
+	});
+
+	it("keeps regular tier session thinking forwarding unchanged while Automatus uses its tier config", async () => {
+		const maximus = makeModel("openai-codex", "gpt-6.3-astra");
+		const medius = makeModel("opencode-go", "glm-5.4");
+		const arbiter = makeClassifier("opencode-go", "jev-1.14");
+		const registry = createRegistry([maximus, medius, arbiter], undefined, () => classifierChoice("maximus"));
+		const ctx = createContext(registry, createUi().ui, false);
+		const { tiers } = await loadExtension({
+			withConfig: {
+				maximus: { provider: "openai-codex", model: "gpt-6.3-astra", thinkingLevel: "high" },
+				medius: { provider: "opencode-go", model: "glm-5.4", thinkingLevel: "low" },
+				arbiter: { provider: "opencode-go", model: "jev-1.14" },
+			},
+		});
+
+		const regular = await tiers.get("maximus")!.route(routeRequest("minimal"), ctx);
+		expect(regular.model).toBe(maximus);
+		expect(regular.thinkingLevel).toBe("minimal");
+		const automatus = await tiers.get("automatus")!.route(
+			automatusRouteRequest({ thinkingLevel: "minimal" }),
+			ctx,
+		);
+		expect(automatus.model).toBe(maximus);
+		expect(automatus.thinkingLevel).toBe("high");
+	});
+
 	it("throws a clear error when no chat tier is usable", async () => {
 		const registry = createRegistry([]);
 		const ctx = createContext(registry, createUi().ui, false);
@@ -1381,8 +1585,8 @@ describe("tier/automatus automatic routing", () => {
 		const ctx = createContext(registry, createUi().ui, false);
 		const { tiers } = await loadExtension({
 			withConfig: {
-				maximus: { provider: "openai-codex", model: "gpt-6.3-astra" },
-				medius: { provider: "opencode-go", model: "glm-5.4" },
+				maximus: { provider: "openai-codex", model: "gpt-6.3-astra", thinkingLevel: "high" },
+				medius: { provider: "opencode-go", model: "glm-5.4", thinkingLevel: "low" },
 			},
 		});
 		const automatus = tiers.get("automatus")!;
@@ -1401,7 +1605,7 @@ describe("tier/automatus automatic routing", () => {
 		);
 	});
 
-	it("propagates arbiter errors and rejects unexpected tier answers", async () => {
+	it("propagates arbiter errors, aborts, and rejects unexpected tier answers", async () => {
 		const { registry, ctx } = automatusFixture();
 		let response: Record<string, unknown> = {
 			...classifierChoice("medius"),
@@ -1424,395 +1628,13 @@ describe("tier/automatus automatic routing", () => {
 		await expect(async () => automatus.route(automatusRouteRequest(), ctx)).rejects.toThrow(
 			/tier\/automatus received an unexpected tier "ultra" from tier\/arbiter/,
 		);
-	});
 
-	it("fails clearly when thinking-level classification via the arbiter errors or is aborted", async () => {
-		const { registry, ctx } = automatusFixture();
-		let call = 0;
-		(registry.classify as unknown as ReturnType<typeof vi.fn>).mockImplementation(async () => {
-			call++;
-			if (call === 1) return classifierChoice("maximus");
-			return {
-				...classifierThinkingChoice("high"),
-				answers: {},
-				stopReason: "error",
-				errorMessage: "level classifier unavailable",
-			};
-		});
-		const { tiers } = await loadExtension({ withConfig: automatusConfig });
-
-		await expect(async () => tiers.get("automatus")!.route(automatusRouteRequest(), ctx)).rejects.toThrow(
-			/tier\/automatus could not choose a thinking level via tier\/arbiter: level classifier unavailable/,
-		);
-	});
-
-	it("builds thinking-level criteria dynamically for a two-level target model", async () => {
-		const twoLevel = makeModel("openai-codex", "two-level", {
-			thinkingLevelMap: { minimal: null, low: null, medium: null, xhigh: null, max: null },
-		});
-		const medius = makeModel("opencode-go", "glm-5.4");
-		const minimus = makeModel("opencode-go", "minimus-1");
-		const arbiter = makeClassifier("opencode-go", "jev-1.14");
-		const registry = createRegistry([twoLevel, medius, minimus, arbiter], undefined, automatusClassifier("maximus", "high"));
-		const ctx = createContext(registry, createUi().ui, false);
-		const classify = registry.classify as unknown as ReturnType<typeof vi.fn>;
-		const { tiers } = await loadExtension({
-			withConfig: {
-				maximus: { provider: "openai-codex", model: "two-level" },
-				medius: { provider: "opencode-go", model: "glm-5.4" },
-				minimus: { provider: "opencode-go", model: "minimus-1" },
-				arbiter: { provider: "opencode-go", model: "jev-1.14" },
-			},
-		});
-
-		const outcome = await tiers.get("automatus")!.route(automatusRouteRequest({ thinkingLevel: "max" }), ctx);
-
-		expect(getSupportedThinkingLevels(twoLevel as unknown as Model<Api>)).toEqual(["off", "high"]);
-		expect(outcome.model).toBe(twoLevel);
-		expect(outcome.thinkingLevel).toBe("high");
-		expect(classify).toHaveBeenCalledTimes(2);
-		const levelQuestion = (classify.mock.calls[1]![1] as {
-			questions: { thinkingLevel: { type: string; criteria: Record<string, string>; instructions: string } };
-		}).questions.thinkingLevel;
-		expect(levelQuestion.type).toBe("choice");
-		expect(Object.keys(levelQuestion.criteria)).toEqual(["off", "high"]);
-		expect(levelQuestion.criteria.off).toContain("No extended reasoning");
-		expect(levelQuestion.criteria.high).toContain("Deep reasoning");
-		expect(levelQuestion.instructions).toContain("openai-codex/two-level");
-	});
-
-	it("builds thinking-level criteria dynamically for xhigh/max levels and provider-mapped names", async () => {
-		const mapped = makeModel("openai-codex", "mapped-levels", {
-			thinkingLevelMap: { minimal: null, low: "lite", medium: null, xhigh: "ultra", max: "maximum" },
-		});
-		const medius = makeModel("opencode-go", "glm-5.4");
-		const minimus = makeModel("opencode-go", "minimus-1");
-		const arbiter = makeClassifier("opencode-go", "jev-1.14");
-		const registry = createRegistry([mapped, medius, minimus, arbiter], undefined, automatusClassifier("maximus", "max"));
-		const ctx = createContext(registry, createUi().ui, false);
-		const classify = registry.classify as unknown as ReturnType<typeof vi.fn>;
-		const { tiers } = await loadExtension({
-			withConfig: {
-				maximus: { provider: "openai-codex", model: "mapped-levels" },
-				medius: { provider: "opencode-go", model: "glm-5.4" },
-				minimus: { provider: "opencode-go", model: "minimus-1" },
-				arbiter: { provider: "opencode-go", model: "jev-1.14" },
-			},
-		});
-
-		const outcome = await tiers.get("automatus")!.route(automatusRouteRequest(), ctx);
-
-		expect(getSupportedThinkingLevels(mapped as unknown as Model<Api>)).toEqual(["off", "low", "high", "xhigh", "max"]);
-		expect(outcome.model).toBe(mapped);
-		expect(outcome.thinkingLevel).toBe("max");
-		const criteria = (classify.mock.calls[1]![1] as {
-			questions: { thinkingLevel: { criteria: Record<string, string> } };
-		}).questions.thinkingLevel.criteria;
-		expect(Object.keys(criteria)).toEqual(["off", "low", "high", "xhigh", "max"]);
-		expect(criteria.low).toContain("lite");
-		expect(criteria.xhigh).toContain("ultra");
-		expect(criteria.max).toContain("maximum");
-	});
-
-	it("uses model-specific thinking level names from Pi metadata without a static canonical list", async () => {
-		const custom = makeModel("openai-codex", "custom-levels");
-		thinkingState.override = (model) => (model.id === "custom-levels" ? ["off", "fast", "deep"] : undefined);
-		const medius = makeModel("opencode-go", "glm-5.4");
-		const minimus = makeModel("opencode-go", "minimus-1");
-		const arbiter = makeClassifier("opencode-go", "jev-1.14");
-		const registry = createRegistry([custom, medius, minimus, arbiter], undefined, automatusClassifier("maximus", "deep"));
-		const ctx = createContext(registry, createUi().ui, false);
-		const classify = registry.classify as unknown as ReturnType<typeof vi.fn>;
-		const { tiers } = await loadExtension({
-			withConfig: {
-				maximus: { provider: "openai-codex", model: "custom-levels" },
-				medius: { provider: "opencode-go", model: "glm-5.4" },
-				minimus: { provider: "opencode-go", model: "minimus-1" },
-				arbiter: { provider: "opencode-go", model: "jev-1.14" },
-			},
-		});
-
-		const outcome = await tiers.get("automatus")!.route(automatusRouteRequest({ thinkingLevel: "max" }), ctx);
-
-		expect(outcome.thinkingLevel).toBe("deep");
-		const criteria = (classify.mock.calls[1]![1] as {
-			questions: { thinkingLevel: { criteria: Record<string, string> } };
-		}).questions.thinkingLevel.criteria;
-		expect(Object.keys(criteria)).toEqual(["off", "fast", "deep"]);
-		expect(criteria.fast).toContain('"fast"');
-		expect(criteria.deep).toContain('"deep"');
-	});
-
-	it("clamps an unsupported arbiter thinking level to a supported level of the chosen target", async () => {
-		const limited = makeModel("openai-codex", "limited-levels", {
-			thinkingLevelMap: { minimal: null, medium: null, xhigh: null, max: null },
-		});
-		const medius = makeModel("opencode-go", "glm-5.4");
-		const minimus = makeModel("opencode-go", "minimus-1");
-		const arbiter = makeClassifier("opencode-go", "jev-1.14");
-		const registry = createRegistry([limited, medius, minimus, arbiter], undefined, automatusClassifier("maximus", "max"));
-		const ctx = createContext(registry, createUi().ui, false);
-		const { tiers } = await loadExtension({
-			withConfig: {
-				maximus: { provider: "openai-codex", model: "limited-levels" },
-				medius: { provider: "opencode-go", model: "glm-5.4" },
-				minimus: { provider: "opencode-go", model: "minimus-1" },
-				arbiter: { provider: "opencode-go", model: "jev-1.14" },
-			},
-		});
-
-		const outcome = await tiers.get("automatus")!.route(automatusRouteRequest({ thinkingLevel: "max" }), ctx);
-
-		expect(getSupportedThinkingLevels(limited as unknown as Model<Api>)).toEqual(["off", "low", "high"]);
-		expect(outcome.thinkingLevel).toBe("high");
-	});
-
-	it("falls back safely when the arbiter omits or returns an invalid thinking-level choice", async () => {
-		const twoLevel = makeModel("openai-codex", "two-level", {
-			thinkingLevelMap: { minimal: null, low: null, medium: null, xhigh: null, max: null },
-		});
-		const medius = makeModel("opencode-go", "glm-5.4");
-		const minimus = makeModel("opencode-go", "minimus-1");
-		const arbiter = makeClassifier("opencode-go", "jev-1.14");
-		let selectedTier = "maximus";
-		let thinkingResponse: Record<string, unknown> = { ...classifierThinkingChoice("off"), answers: {} };
-		const registry = createRegistry([twoLevel, medius, minimus, arbiter], undefined, (_model, context) => {
-			const questions = (context as { questions: Record<string, unknown> }).questions;
-			return questions.tier ? classifierChoice(selectedTier) : thinkingResponse;
-		});
-		const ctx = createContext(registry, createUi().ui, false);
-		const { tiers } = await loadExtension({
-			withConfig: {
-				maximus: { provider: "openai-codex", model: "two-level", thinkingLevel: "high" },
-				medius: { provider: "opencode-go", model: "glm-5.4" },
-				minimus: { provider: "opencode-go", model: "minimus-1" },
-				arbiter: { provider: "opencode-go", model: "jev-1.14" },
-			},
-		});
-
-		const missing = await tiers.get("automatus")!.route(automatusRouteRequest({ thinkingLevel: "max" }), ctx);
-		expect(missing.model).toBe(twoLevel);
-		expect(missing.thinkingLevel).toBe("high");
-
-		selectedTier = "medius";
-		thinkingResponse = classifierThinkingChoice("turbo");
-		const invalid = await tiers.get("automatus")!.route(automatusRouteRequest({ thinkingLevel: "max" }), ctx);
-		expect(getSupportedThinkingLevels(medius as unknown as Model<Api>)).toContain(invalid.thinkingLevel);
-		expect(invalid.model).toBe(medius);
-		expect(invalid.thinkingLevel).toBe("off");
-	});
-
-	it("caches the thinking-level decision per target across repeated user requests and skips the thinking prompt", async () => {
-		const { maximus, ctx, classify } = automatusFixture(automatusClassifier("maximus", "low"));
-		const { tiers } = await loadExtension({ withConfig: automatusConfig });
-		const automatus = tiers.get("automatus")!;
-
-		const first = await automatus.route(automatusRouteRequest({ thinkingLevel: "high" }), ctx);
-		expect(first.model).toBe(maximus);
-		expect(first.thinkingLevel).toBe("low");
-		expect(classify).toHaveBeenCalledTimes(2);
-
-		const second = await automatus.route(automatusRouteRequest({ state: first.state, thinkingLevel: "max" }), ctx);
-		expect(second.model).toBe(maximus);
-		expect(second.thinkingLevel).toBe("low");
-		expect(second.state).toBeUndefined();
-		expect(classify).toHaveBeenCalledTimes(3);
-		const secondQuestions = (classify.mock.calls[2]![1] as { questions: Record<string, unknown> }).questions;
-		expect(secondQuestions.tier).toBeDefined();
-		expect(secondQuestions.thinkingLevel).toBeUndefined();
-
-		const third = await automatus.route(
-			automatusRouteRequest({ state: { tier: "maximus", thinkingLevel: "low" }, thinkingLevel: "max" }),
-			ctx,
-		);
-		expect(third.thinkingLevel).toBe("low");
-		expect(classify).toHaveBeenCalledTimes(4);
-	});
-
-	it("asks the thinking arbiter again when the arbiter selects a different target model", async () => {
-		const { maximus, minimus, ctx, classify } = automatusFixture();
-		const replies = [
-			() => classifierChoice("maximus"),
-			() => classifierThinkingChoice("low"),
-			() => classifierChoice("minimus"),
-			() => classifierThinkingChoice("high"),
-		];
-		(classify as unknown as { mockImplementation(fn: () => Promise<unknown>): void }).mockImplementation(async () =>
-			replies.shift()!(),
-		);
-		const { tiers } = await loadExtension({ withConfig: automatusConfig });
-		const automatus = tiers.get("automatus")!;
-
-		const first = await automatus.route(automatusRouteRequest(), ctx);
-		expect(first.model).toBe(maximus);
-		expect(first.thinkingLevel).toBe("low");
-		expect(classify).toHaveBeenCalledTimes(2);
-
-		const second = await automatus.route(automatusRouteRequest({ state: first.state }), ctx);
-		expect(second.model).toBe(minimus);
-		expect(second.thinkingLevel).toBe("high");
-		expect(second.state).toEqual({ tier: "minimus", thinkingLevel: "high" });
-		expect(classify).toHaveBeenCalledTimes(4);
-	});
-
-	it("keys cached thinking levels by provider and model id, not model id alone", async () => {
-		const sharedA = makeModel("p1", "shared");
-		const sharedB = makeModel("p2", "shared");
-		const medius = makeModel("p2", "medium");
-		const arbiter = makeClassifier("opencode-go", "jev-1.14");
-		let selectedTier = "maximus";
-		let thinkingChoice = "low";
-		const registry = createRegistry([sharedA, sharedB, medius, arbiter], undefined, (_model, context) => {
-			const questions = (context as { questions: Record<string, unknown> }).questions;
-			return questions.tier ? classifierChoice(selectedTier) : classifierThinkingChoice(thinkingChoice);
-		});
-		const classify = registry.classify as unknown as ReturnType<typeof vi.fn>;
-		const ctx = createContext(registry, createUi().ui, false);
-		const { tiers } = await loadExtension({
-			withConfig: {
-				maximus: { provider: "p1", model: "shared" },
-				medius: { provider: "p2", model: "shared" },
-				minimus: { provider: "p2", model: "medium" },
-				arbiter: { provider: "opencode-go", model: "jev-1.14" },
-			},
-		});
-		const automatus = tiers.get("automatus")!;
-
-		const first = await automatus.route(automatusRouteRequest(), ctx);
-		expect(first.model).toBe(sharedA);
-		expect(first.thinkingLevel).toBe("low");
-		expect(classify).toHaveBeenCalledTimes(2);
-
-		selectedTier = "medius";
-		thinkingChoice = "high";
-		const second = await automatus.route(automatusRouteRequest({ state: first.state }), ctx);
-		expect(second.model).toBe(sharedB);
-		expect(second.thinkingLevel).toBe("high");
-		expect(classify).toHaveBeenCalledTimes(4);
-
-		selectedTier = "maximus";
-		thinkingChoice = "high";
-		const third = await automatus.route(automatusRouteRequest({ state: second.state }), ctx);
-		expect(third.model).toBe(sharedA);
-		expect(third.thinkingLevel).toBe("low");
-		expect(classify).toHaveBeenCalledTimes(5);
-	});
-
-	it("invalidates cached thinking levels on /tier saves and recomputes after a mapping changes away and back", async () => {
-		const modelA = makeModel("p1", "model-a");
-		const modelB = makeModel("p2", "model-b");
-		const medius = makeModel("p3", "medius");
-		const arbiter = makeClassifier("opencode-go", "jev-1.14");
-		let thinkingChoice = "low";
-		const registry = createRegistry([modelA, modelB, medius, arbiter], undefined, (_model, context) => {
-			const questions = (context as { questions: Record<string, unknown> }).questions;
-			return questions.tier ? classifierChoice("maximus") : classifierThinkingChoice(thinkingChoice);
-		});
-		const classify = registry.classify as unknown as ReturnType<typeof vi.fn>;
-		const { ui } = createUi();
-		const ctx = createContext(registry, ui, false);
-		const { tiers, command } = await loadExtension({
-			withConfig: {
-				maximus: { provider: "p1", model: "model-a" },
-				medius: { provider: "p3", model: "medius" },
-				arbiter: { provider: "opencode-go", model: "jev-1.14" },
-			},
-		});
-		const automatus = tiers.get("automatus")!;
-
-		const first = await automatus.route(automatusRouteRequest(), ctx);
-		expect(first.model).toBe(modelA);
-		expect(first.thinkingLevel).toBe("low");
-		expect(classify).toHaveBeenCalledTimes(2);
-
-		const cached = await automatus.route(automatusRouteRequest({ state: first.state }), ctx);
-		expect(cached.model).toBe(modelA);
-		expect(cached.thinkingLevel).toBe("low");
-		expect(classify).toHaveBeenCalledTimes(3);
-
-		thinkingChoice = "high";
-		await command.handler("maximus p2/model-b", ctx);
-		const changed = await automatus.route(automatusRouteRequest({ state: { tier: "maximus", thinkingLevel: "low" } }), ctx);
-		expect(changed.model).toBe(modelB);
-		expect(changed.thinkingLevel).toBe("high");
-		expect(classify).toHaveBeenCalledTimes(5);
-		const changedThinkingQuestion = (classify.mock.calls[4]![1] as {
-			questions: { thinkingLevel: { instructions: string } };
-		}).questions.thinkingLevel;
-		expect(changedThinkingQuestion.instructions).toContain("p2/model-b");
-
-		thinkingChoice = "low";
-		await command.handler("maximus p1/model-a", ctx);
-		const back = await automatus.route(automatusRouteRequest({ state: { tier: "maximus", thinkingLevel: "high" } }), ctx);
-		expect(back.model).toBe(modelA);
-		expect(back.thinkingLevel).toBe("low");
-		expect(classify).toHaveBeenCalledTimes(7);
-		const backThinkingQuestion = (classify.mock.calls[6]![1] as {
-			questions: { thinkingLevel: { instructions: string } };
-		}).questions.thinkingLevel;
-		expect(backThinkingQuestion.instructions).toContain("p1/model-a");
-	});
-
-	it("clears cached thinking levels when session_start refreshes the tier models", async () => {
-		const { ctx, classify } = automatusFixture(automatusClassifier("maximus", "low"));
-		const { tiers, emit } = await loadExtension({ withConfig: automatusConfig });
-		const automatus = tiers.get("automatus")!;
-
-		const first = await automatus.route(automatusRouteRequest(), ctx);
-		expect(first.thinkingLevel).toBe("low");
-		expect(classify).toHaveBeenCalledTimes(2);
-
-		const cached = await automatus.route(automatusRouteRequest({ state: first.state }), ctx);
-		expect(cached.thinkingLevel).toBe("low");
-		expect(classify).toHaveBeenCalledTimes(3);
-
-		await emit("session_start", { type: "session_start", reason: "resume" }, ctx);
-		const afterRefresh = await automatus.route(automatusRouteRequest({ state: first.state }), ctx);
-		expect(afterRefresh.thinkingLevel).toBe("low");
-		expect(classify).toHaveBeenCalledTimes(5);
-	});
-
-	it("validates cached thinking levels when target supported levels change", async () => {
-		const { maximus, ctx, classify } = automatusFixture();
-		const replies = [
-			() => classifierChoice("maximus"),
-			() => classifierThinkingChoice("high"),
-			() => classifierChoice("maximus"),
-			() => classifierThinkingChoice("low"),
-			() => classifierChoice("maximus"),
-		];
-		(classify as unknown as { mockImplementation(fn: () => Promise<unknown>): void }).mockImplementation(async () =>
-			replies.shift()!(),
-		);
-		const { tiers } = await loadExtension({ withConfig: automatusConfig });
-		const automatus = tiers.get("automatus")!;
-
-		const first = await automatus.route(automatusRouteRequest(), ctx);
-		expect(first.thinkingLevel).toBe("high");
-		expect(classify).toHaveBeenCalledTimes(2);
-
-		maximus.thinkingLevelMap = { minimal: null, medium: null, high: null, xhigh: null, max: null };
-		const changed = await automatus.route(automatusRouteRequest({ state: first.state }), ctx);
-		expect(getSupportedThinkingLevels(maximus as unknown as Model<Api>)).toEqual(["off", "low"]);
-		expect(changed.thinkingLevel).toBe("low");
-		expect(classify).toHaveBeenCalledTimes(4);
-		const secondThinkingQuestion = (classify.mock.calls[3]![1] as {
-			questions: { thinkingLevel: { criteria: Record<string, string> } };
-		}).questions.thinkingLevel;
-		expect(Object.keys(secondThinkingQuestion.criteria)).toEqual(["off", "low"]);
-
-		maximus.thinkingLevelMap = {
-			minimal: null,
-			low: null,
-			medium: null,
-			high: null,
-			xhigh: null,
-			max: null,
-		};
-		const singleLevel = await automatus.route(automatusRouteRequest({ state: changed.state }), ctx);
-		expect(getSupportedThinkingLevels(maximus as unknown as Model<Api>)).toEqual(["off"]);
-		expect(singleLevel.thinkingLevel).toBe("off");
-		expect(classify).toHaveBeenCalledTimes(5);
+		response = { ...classifierChoice("medius"), answers: {}, stopReason: "aborted" };
+		const controller = new AbortController();
+		controller.abort();
+		await expect(async () =>
+			automatus.route(automatusRouteRequest({ signal: controller.signal }), ctx),
+		).rejects.toThrow(/tier\/automatus classification via tier\/arbiter was aborted/);
 	});
 
 	it("keeps automatus thinking non-selectable while other chat tiers still advertise their supported levels", async () => {

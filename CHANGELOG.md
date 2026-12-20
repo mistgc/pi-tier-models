@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.1] - 2026-12-20
+
+### Changed
+
+- Simplified `tier/automatus` thinking-level routing to use each selected tier's configured thinking level. After `tier/arbiter` chooses a tier, Automatus routes directly to that tier's configured physical model with the `thinkingLevel` saved in that tier's `/tier` configuration. The configured level is validated against the resolved target model's supported levels: a supported level is used as-is, an unsupported stale level is clamped, and a missing or invalid level falls back safely to a supported default. Session or RPC thinking levels are still never forwarded or allowed to override Automatus.
+- `tier/automatus` remains non-selectable for thinking (`thinkingLevels: []`); Pi still treats it as non-reasoning, hides the session thinking indicator, and clamps `/thinking` or RPC changes to `off`. Regular `tier/maximus`, `tier/medius`, and `tier/minimus` behavior, including session-only `/thinking` overrides, configured defaults, UI, and supported-level advertising, is unchanged.
+- `tier/arbiter` is now invoked only once per new Automatus user request to choose the tier. The chosen tier remains in virtual-model router state (written only when it changes) so tool follow-ups and retries stay on the selected tier or failed physical model without reclassifying, and they read that tier's current configured model and thinking level, so `/tier` saves are reflected on subsequent routing without cache invalidation.
+
+### Removed
+
+- Removed the 0.7.0 Automatus thinking-level arbiter decision, dynamic thinking-level prompt/criteria machinery, and runtime per-target thinking-level cache. Missing/stale/unsupported configured levels never crash and always resolve to a level the chosen target supports.
+
 ## [0.7.0] - 2026-12-20
 
 ### Changed
