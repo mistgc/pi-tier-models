@@ -203,6 +203,68 @@ Pi's public virtual-model API only lets an extension declare which thinking leve
 
 `pi.registerVirtualModel()` only supports chat models, so `tier/arbiter` is exposed by registering a custom provider under the same `tier` provider id (with a constant virtual API key) and a `classifier` model plus `classify()` implementation. Pi composes that provider with the virtual chat models: chat listings (`getModels()`) stay virtual-only, while the classifier catalog (`getAllModels()`) keeps `tier/arbiter`. The classifier's availability is filtered so it is listed only while `arbiter` is configured.
 
+## Benchmark
+
+The prompt-cache benchmark estimates how much provider prompt-cache reuse Tier Automatus routing can lose when a session switches physical models, providers, or thinking configurations. It runs the same deterministic multi-turn coding-agent fixture through three strategies:
+
+- **`fixed`** — always routes to one tier/model/thinking target; the baseline.
+- **`sticky`** — starts on one tier and makes at most one switch after a designated turn, approximating Automatus keeping its current sticky tier unless a new task clearly needs another.
+- **`aggressive`** — cycles through configured tier targets every turn (or every `--switch-every` turns), approximating repeated switching.
+
+The reported prompt cache hit rate is `cacheRead / (input + cacheRead + cacheWrite)`. Results also include cache reads, uncached input, cache writes, output tokens, model and thinking-level switches, hit-rate loss and extra uncached tokens versus `fixed`, and cost differences when usage includes cost.
+
+### Running
+
+Offline dry-run (default; no network or credentials needed):
+
+```bash
+npm run bench:cache
+npm run bench:cache -- --turns 8 --prompt-tokens 5000 --per-turn
+```
+
+Bounded live mode uses Pi's configured model runtime and credentials without modifying `/tier`, auth files, models, or settings. Pin targets with `--target <tier>=<provider>/<model>[:<thinkingLevel>]` so external `/tier` edits cannot change a scenario, and keep the default random per-invocation `--run-id` so runs do not accidentally share provider cache:
+
+```bash
+npm run bench:cache -- --mode live --turns 10 --prompt-tokens 5000 --max-tokens 16 \
+  --max-requests 30 --max-input-tokens 500000 --max-cost-usd 0.05 \
+  --strategies fixed,sticky,aggressive --per-turn
+```
+
+Live runs check estimated worst-case requests, input tokens, and cost against `--max-requests`, `--max-input-tokens`, and `--max-cost-usd` before sending anything, enforce the token and cost caps from reported usage during the run, use `maxRetries: 0`, and emit a warning with zero cache totals instead of inventing hits if a provider omits cache fields. Credentials and auth values are never printed or written. See [`benchmarks/README.md`](benchmarks/README.md) for metric definitions, fixture and cache-simulation details, strategy options, and limitations.
+
+### Latest live results (2026-12-20)
+
+Measured with the current `/tier` mapping: `maximus=opencode-go/deepseek-v4.1-flash:max`, `medius=opencode-go/deepseek-v4.1-flash:high`, `minimus=opencode-go/hy4-flash:high`. Targets were pinned explicitly with 5,000-token prompt targets, `--max-tokens 16` (every successful response reported 16 output tokens and zero cache-write tokens), `--max-requests` 30 or 60, `--max-input-tokens` 400,000/250,000, and `--max-cost-usd 0.05` per invocation. Across the four main runs plus the fixed recheck: 200 successful requests, 1,118,259 prompt tokens, 3,200 output tokens, and $0.027725 reported cost, all within the caps. Raw JSON and the full write-up are in [`benchmarks/results/report-2026-12-20-current-config.md`](benchmarks/results/report-2026-12-20-current-config.md).
+
+**Scenario A — current configuration** (`fixed=medius`; `sticky` starts on `minimus` and switches to `maximus` at turn 6 for 10 turns / turn 11 for 20 turns; `aggressive` cycles `maximus,medius,minimus` every turn):
+
+| Turns | Strategy | Hit rate | Loss vs fixed | Extra uncached tokens |
+|---:|---|---:|---:|---:|
+| 10 | fixed | 86.22% | 0.00 pp | 0 |
+| 10 | sticky | 78.00% | 8.23 pp | 4,132 |
+| 10 | aggressive | 68.23% | 17.99 pp | 9,536 |
+| 20 | fixed | 93.46% | 0.00 pp | 0 |
+| 20 | sticky | 86.03% | 7.43 pp | 8,122 |
+| 20 | aggressive | 81.58% | 11.88 pp | 13,365 |
+
+**Scenario B — cross-model switching** (`opencode-go/deepseek-v4.1-flash:high` versus `opencode-go/hy4-flash:high`, thinking held at `high`; `fixed=deepseek/high`; `sticky` starts on `deepseek/high` and switches to `hy4/high` at the same turn; `aggressive` alternates the two models every turn):
+
+| Turns | Strategy | Hit rate | Loss vs fixed | Extra uncached tokens |
+|---:|---|---:|---:|---:|
+| 10 | fixed | 86.21% | 0.00 pp | 0 |
+| 10 | sticky | 78.02% | 8.19 pp | 4,142 |
+| 10 | aggressive | 77.33% | 8.88 pp | 4,507 |
+| 20 | fixed (original run) | 81.84% | 0.00 pp | 0 |
+| 20 | sticky | 82.41% | -0.57 pp | -1,126 |
+| 20 | aggressive | 87.54% | -5.70 pp | -6,926 |
+| 20 | fixed (independent recheck) | 86.29% | 0.00 pp | 0 |
+
+In the 20-turn Scenario B run, the original `fixed` baseline (81.84%) was depressed by two abnormal full-prefix misses on the unchanged route (turns 8-9), and the independent fixed-only recheck also saw one unexpected miss (turn 14), landing at 86.29%. Relative to that recheck, sticky's 82.41% is a 3.88 pp loss and aggressive's 87.54% is 1.25 pp higher; the apparent negative losses against the original in-run baseline reflect provider-side cache eviction/routing variance, not a benefit from switching. Switch-back cache reuse was observed—aggressive in Scenario B paid cold misses only on turns 1-2 despite 9 model switches in 10 turns and 19 in 20 turns—but it remains best-effort and cannot be relied on.
+
+Compared with the previous configuration (`deepseek-v4.1-flash` at max/high/high, and a two-model comparison using `deepseek-v4.1-flash:high` versus `glm-5.3-flash:high`): Scenario A fixed and aggressive were nearly unchanged (-0.48 to +0.17 pp), while sticky was +1.58 pp (10 turns) and +1.03 pp (20 turns); Scenario B 10-turn sticky and aggressive were +4.12 pp and +3.29 pp higher with fixed unchanged. Scenario B 20-turn raw deltas are dominated by the fixed-run misses above, so they should not be read as routing improvements. Exact old/new per-strategy numbers are in the detailed report.
+
+**Limitations.** These are small live samples (10 and 20 turns, one fixture shape, one provider), not a quality or cost ranking. `--max-tokens 16` bounds spend and measures prompt-cache behavior only, not output or reasoning quality. Provider cache semantics, block sizes, TTLs, routing, load, and eviction vary and can fluctuate between runs; offline dry-run results are a transparent simulation, not a provider guarantee. Shorter runs and cold first/switch turns can exaggerate percentage-point losses. Treat these numbers as directional.
+
 ## Development
 
 ```bash

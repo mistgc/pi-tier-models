@@ -1,0 +1,1657 @@
+{
+  "mode": "live",
+  "conversation": {
+    "turns": 20,
+    "targetPromptTokensPerTurn": 5000,
+    "estimatedFirstPromptTokens": 5000,
+    "estimatedFinalPromptTokens": 6162
+  },
+  "targets": {
+    "maximus": "opencode-go/deepseek-v4.1-flash:max",
+    "medius": "opencode-go/deepseek-v4.1-flash:high",
+    "minimus": "opencode-go/hy4-flash:high"
+  },
+  "live": {
+    "runId": "cache-bench-2026-12-20-20t-current-config-v1",
+    "plannedRequests": 60,
+    "perStrategyRunNonce": true,
+    "maxRequests": 60,
+    "maxInputTokens": 400000,
+    "maxCostUsd": 0.05,
+    "warnings": []
+  },
+  "strategies": [
+    {
+      "id": "fixed",
+      "label": "Fixed single tier (baseline)",
+      "turns": 20,
+      "modelSwitches": 0,
+      "thinkingLevelChanges": 0,
+      "tierSequence": [
+        "medius",
+        "medius",
+        "medius",
+        "medius",
+        "medius",
+        "medius",
+        "medius",
+        "medius",
+        "medius",
+        "medius",
+        "medius",
+        "medius",
+        "medius",
+        "medius",
+        "medius",
+        "medius",
+        "medius",
+        "medius",
+        "medius",
+        "medius"
+      ],
+      "targetSequence": [
+        "opencode-go/deepseek-v4.1-flash:high",
+        "opencode-go/deepseek-v4.1-flash:high",
+        "opencode-go/deepseek-v4.1-flash:high",
+        "opencode-go/deepseek-v4.1-flash:high",
+        "opencode-go/deepseek-v4.1-flash:high",
+        "opencode-go/deepseek-v4.1-flash:high",
+        "opencode-go/deepseek-v4.1-flash:high",
+        "opencode-go/deepseek-v4.1-flash:high",
+        "opencode-go/deepseek-v4.1-flash:high",
+        "opencode-go/deepseek-v4.1-flash:high",
+        "opencode-go/deepseek-v4.1-flash:high",
+        "opencode-go/deepseek-v4.1-flash:high",
+        "opencode-go/deepseek-v4.1-flash:high",
+        "opencode-go/deepseek-v4.1-flash:high",
+        "opencode-go/deepseek-v4.1-flash:high",
+        "opencode-go/deepseek-v4.1-flash:high",
+        "opencode-go/deepseek-v4.1-flash:high",
+        "opencode-go/deepseek-v4.1-flash:high",
+        "opencode-go/deepseek-v4.1-flash:high",
+        "opencode-go/deepseek-v4.1-flash:high"
+      ],
+      "usage": {
+        "requests": 20,
+        "promptTokens": 114771,
+        "cacheReadTokens": 107264,
+        "uncachedInputTokens": 7507,
+        "cacheWriteTokens": 0,
+        "outputTokens": 320,
+        "totalTokens": 115091,
+        "cacheHitRate": 0.934591490881843,
+        "cost": {
+          "input": 0.0011260499999999998,
+          "output": 0.00019199999999999995,
+          "cacheRead": 0.0003217919999999999,
+          "cacheWrite": 0,
+          "total": 0.001639842
+        }
+      },
+      "cost": {
+        "input": 0.0011260499999999998,
+        "output": 0.00019199999999999995,
+        "cacheRead": 0.0003217919999999999,
+        "cacheWrite": 0,
+        "total": 0.001639842
+      },
+      "turnDetails": [
+        {
+          "turn": 0,
+          "tier": "medius",
+          "target": "opencode-go/deepseek-v4.1-flash:high",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 5261,
+            "output": 16,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.00078915,
+              "output": 0.0000096,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "total": 0.00079875,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0
+        },
+        {
+          "turn": 1,
+          "tier": "medius",
+          "target": "opencode-go/deepseek-v4.1-flash:high",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 62,
+            "output": 16,
+            "cacheRead": 5248,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.000009299999999999999,
+              "output": 0.0000096,
+              "cacheRead": 0.000015744,
+              "cacheWrite": 0,
+              "total": 0.000034644,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9883239171374765
+        },
+        {
+          "turn": 2,
+          "tier": "medius",
+          "target": "opencode-go/deepseek-v4.1-flash:high",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 112,
+            "output": 16,
+            "cacheRead": 5248,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.0000168,
+              "output": 0.0000096,
+              "cacheRead": 0.000015744,
+              "cacheWrite": 0,
+              "total": 0.000042143999999999995,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9791044776119403
+        },
+        {
+          "turn": 3,
+          "tier": "medius",
+          "target": "opencode-go/deepseek-v4.1-flash:high",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 158,
+            "output": 16,
+            "cacheRead": 5248,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.0000237,
+              "output": 0.0000096,
+              "cacheRead": 0.000015744,
+              "cacheWrite": 0,
+              "total": 0.000049044,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9707732149463559
+        },
+        {
+          "turn": 4,
+          "tier": "medius",
+          "target": "opencode-go/deepseek-v4.1-flash:high",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 76,
+            "output": 16,
+            "cacheRead": 5376,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.0000114,
+              "output": 0.0000096,
+              "cacheRead": 0.000016128,
+              "cacheWrite": 0,
+              "total": 0.000037128,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9860601614086574
+        },
+        {
+          "turn": 5,
+          "tier": "medius",
+          "target": "opencode-go/deepseek-v4.1-flash:high",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 120,
+            "output": 16,
+            "cacheRead": 5376,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.000018,
+              "output": 0.0000096,
+              "cacheRead": 0.000016128,
+              "cacheWrite": 0,
+              "total": 0.000043728,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9781659388646288
+        },
+        {
+          "turn": 6,
+          "tier": "medius",
+          "target": "opencode-go/deepseek-v4.1-flash:high",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 168,
+            "output": 16,
+            "cacheRead": 5376,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.0000252,
+              "output": 0.0000096,
+              "cacheRead": 0.000016128,
+              "cacheWrite": 0,
+              "total": 0.000050928,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9696969696969697
+        },
+        {
+          "turn": 7,
+          "tier": "medius",
+          "target": "opencode-go/deepseek-v4.1-flash:high",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 87,
+            "output": 16,
+            "cacheRead": 5504,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.000013049999999999999,
+              "output": 0.0000096,
+              "cacheRead": 0.000016512,
+              "cacheWrite": 0,
+              "total": 0.000039162,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9844392774101234
+        },
+        {
+          "turn": 8,
+          "tier": "medius",
+          "target": "opencode-go/deepseek-v4.1-flash:high",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 142,
+            "output": 16,
+            "cacheRead": 5504,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.0000213,
+              "output": 0.0000096,
+              "cacheRead": 0.000016512,
+              "cacheWrite": 0,
+              "total": 0.000047412,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9748494509387177
+        },
+        {
+          "turn": 9,
+          "tier": "medius",
+          "target": "opencode-go/deepseek-v4.1-flash:high",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 70,
+            "output": 16,
+            "cacheRead": 5632,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.0000105,
+              "output": 0.0000096,
+              "cacheRead": 0.000016896,
+              "cacheWrite": 0,
+              "total": 0.000036995999999999996,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9877236057523676
+        },
+        {
+          "turn": 10,
+          "tier": "medius",
+          "target": "opencode-go/deepseek-v4.1-flash:high",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 127,
+            "output": 16,
+            "cacheRead": 5632,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.00001905,
+              "output": 0.0000096,
+              "cacheRead": 0.000016896,
+              "cacheWrite": 0,
+              "total": 0.000045546,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9779475603403369
+        },
+        {
+          "turn": 11,
+          "tier": "medius",
+          "target": "opencode-go/deepseek-v4.1-flash:high",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 180,
+            "output": 16,
+            "cacheRead": 5632,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.000027,
+              "output": 0.0000096,
+              "cacheRead": 0.000016896,
+              "cacheWrite": 0,
+              "total": 0.00005349599999999999,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.969029593943565
+        },
+        {
+          "turn": 12,
+          "tier": "medius",
+          "target": "opencode-go/deepseek-v4.1-flash:high",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 105,
+            "output": 16,
+            "cacheRead": 5760,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.00001575,
+              "output": 0.0000096,
+              "cacheRead": 0.00001728,
+              "cacheWrite": 0,
+              "total": 0.000042630000000000004,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9820971867007673
+        },
+        {
+          "turn": 13,
+          "tier": "medius",
+          "target": "opencode-go/deepseek-v4.1-flash:high",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 156,
+            "output": 16,
+            "cacheRead": 5760,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.0000234,
+              "output": 0.0000096,
+              "cacheRead": 0.00001728,
+              "cacheWrite": 0,
+              "total": 0.00005028,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.973630831643002
+        },
+        {
+          "turn": 14,
+          "tier": "medius",
+          "target": "opencode-go/deepseek-v4.1-flash:high",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 83,
+            "output": 16,
+            "cacheRead": 5888,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.00001245,
+              "output": 0.0000096,
+              "cacheRead": 0.000017664,
+              "cacheWrite": 0,
+              "total": 0.000039714,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9860994808239826
+        },
+        {
+          "turn": 15,
+          "tier": "medius",
+          "target": "opencode-go/deepseek-v4.1-flash:high",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 137,
+            "output": 16,
+            "cacheRead": 5888,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.000020549999999999998,
+              "output": 0.0000096,
+              "cacheRead": 0.000017664,
+              "cacheWrite": 0,
+              "total": 0.000047814,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9772614107883817
+        },
+        {
+          "turn": 16,
+          "tier": "medius",
+          "target": "opencode-go/deepseek-v4.1-flash:high",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 64,
+            "output": 16,
+            "cacheRead": 6016,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.0000096,
+              "output": 0.0000096,
+              "cacheRead": 0.000018048,
+              "cacheWrite": 0,
+              "total": 0.000037248,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9894736842105263
+        },
+        {
+          "turn": 17,
+          "tier": "medius",
+          "target": "opencode-go/deepseek-v4.1-flash:high",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 120,
+            "output": 16,
+            "cacheRead": 6016,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.000018,
+              "output": 0.0000096,
+              "cacheRead": 0.000018048,
+              "cacheWrite": 0,
+              "total": 0.000045648,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9804432855280313
+        },
+        {
+          "turn": 18,
+          "tier": "medius",
+          "target": "opencode-go/deepseek-v4.1-flash:high",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 177,
+            "output": 16,
+            "cacheRead": 6016,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.000026549999999999998,
+              "output": 0.0000096,
+              "cacheRead": 0.000018048,
+              "cacheWrite": 0,
+              "total": 0.000054198,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9714193444211207
+        },
+        {
+          "turn": 19,
+          "tier": "medius",
+          "target": "opencode-go/deepseek-v4.1-flash:high",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 102,
+            "output": 16,
+            "cacheRead": 6144,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.0000153,
+              "output": 0.0000096,
+              "cacheRead": 0.000018432,
+              "cacheWrite": 0,
+              "total": 0.000043332,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.983669548511047
+        }
+      ],
+      "baseline": {
+        "cacheHitRateDelta": 0,
+        "cacheHitRateLossPercentagePoints": 0,
+        "extraUncachedInputTokens": 0,
+        "cacheReadTokenDelta": 0,
+        "costDelta": 0
+      }
+    },
+    {
+      "id": "sticky",
+      "label": "Sticky routing (one clear switch)",
+      "turns": 20,
+      "modelSwitches": 1,
+      "thinkingLevelChanges": 1,
+      "tierSequence": [
+        "minimus",
+        "minimus",
+        "minimus",
+        "minimus",
+        "minimus",
+        "minimus",
+        "minimus",
+        "minimus",
+        "minimus",
+        "minimus",
+        "maximus",
+        "maximus",
+        "maximus",
+        "maximus",
+        "maximus",
+        "maximus",
+        "maximus",
+        "maximus",
+        "maximus",
+        "maximus"
+      ],
+      "targetSequence": [
+        "opencode-go/hy4-flash:high",
+        "opencode-go/hy4-flash:high",
+        "opencode-go/hy4-flash:high",
+        "opencode-go/hy4-flash:high",
+        "opencode-go/hy4-flash:high",
+        "opencode-go/hy4-flash:high",
+        "opencode-go/hy4-flash:high",
+        "opencode-go/hy4-flash:high",
+        "opencode-go/hy4-flash:high",
+        "opencode-go/hy4-flash:high",
+        "opencode-go/deepseek-v4.1-flash:max",
+        "opencode-go/deepseek-v4.1-flash:max",
+        "opencode-go/deepseek-v4.1-flash:max",
+        "opencode-go/deepseek-v4.1-flash:max",
+        "opencode-go/deepseek-v4.1-flash:max",
+        "opencode-go/deepseek-v4.1-flash:max",
+        "opencode-go/deepseek-v4.1-flash:max",
+        "opencode-go/deepseek-v4.1-flash:max",
+        "opencode-go/deepseek-v4.1-flash:max",
+        "opencode-go/deepseek-v4.1-flash:max"
+      ],
+      "usage": {
+        "requests": 20,
+        "promptTokens": 111877,
+        "cacheReadTokens": 96248,
+        "uncachedInputTokens": 15629,
+        "cacheWriteTokens": 0,
+        "outputTokens": 320,
+        "totalTokens": 112197,
+        "cacheHitRate": 0.8603019387362908,
+        "cost": {
+          "input": 0.0018117099999999998,
+          "output": 0.00014096,
+          "cacheRead": 0.00028874399999999996,
+          "cacheWrite": 0,
+          "total": 0.002241414
+        }
+      },
+      "cost": {
+        "input": 0.0018117099999999998,
+        "output": 0.00014096,
+        "cacheRead": 0.00028874399999999996,
+        "cacheWrite": 0,
+        "total": 0.002241414
+      },
+      "turnDetails": [
+        {
+          "turn": 0,
+          "tier": "minimus",
+          "target": "opencode-go/hy4-flash:high",
+          "provider": "opencode-go",
+          "model": "hy4-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 4930,
+            "output": 16,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.00034510000000000004,
+              "output": 0.000004496000000000001,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "total": 0.00034959600000000003,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0
+        },
+        {
+          "turn": 1,
+          "tier": "minimus",
+          "target": "opencode-go/hy4-flash:high",
+          "provider": "opencode-go",
+          "model": "hy4-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 121,
+            "output": 16,
+            "cacheRead": 4864,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.00000847,
+              "output": 0.000004496000000000001,
+              "cacheRead": 0.000014592,
+              "cacheWrite": 0,
+              "total": 0.000027558000000000003,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9757271815446339
+        },
+        {
+          "turn": 2,
+          "tier": "minimus",
+          "target": "opencode-go/hy4-flash:high",
+          "provider": "opencode-go",
+          "model": "hy4-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 177,
+            "output": 16,
+            "cacheRead": 4864,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.000012390000000000002,
+              "output": 0.000004496000000000001,
+              "cacheRead": 0.000014592,
+              "cacheWrite": 0,
+              "total": 0.000031478,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9648879190636779
+        },
+        {
+          "turn": 3,
+          "tier": "minimus",
+          "target": "opencode-go/hy4-flash:high",
+          "provider": "opencode-go",
+          "model": "hy4-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 229,
+            "output": 16,
+            "cacheRead": 4864,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.00001603,
+              "output": 0.000004496000000000001,
+              "cacheRead": 0.000014592,
+              "cacheWrite": 0,
+              "total": 0.000035118,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9550363243667779
+        },
+        {
+          "turn": 4,
+          "tier": "minimus",
+          "target": "opencode-go/hy4-flash:high",
+          "provider": "opencode-go",
+          "model": "hy4-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 280,
+            "output": 16,
+            "cacheRead": 4864,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.000019600000000000002,
+              "output": 0.000004496000000000001,
+              "cacheRead": 0.000014592,
+              "cacheWrite": 0,
+              "total": 0.000038688,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9455676516329704
+        },
+        {
+          "turn": 5,
+          "tier": "minimus",
+          "target": "opencode-go/hy4-flash:high",
+          "provider": "opencode-go",
+          "model": "hy4-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 74,
+            "output": 16,
+            "cacheRead": 5120,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.00000518,
+              "output": 0.000004496000000000001,
+              "cacheRead": 0.00001536,
+              "cacheWrite": 0,
+              "total": 0.000025036,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9857527916827108
+        },
+        {
+          "turn": 6,
+          "tier": "minimus",
+          "target": "opencode-go/hy4-flash:high",
+          "provider": "opencode-go",
+          "model": "hy4-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 127,
+            "output": 16,
+            "cacheRead": 5120,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.000008890000000000001,
+              "output": 0.000004496000000000001,
+              "cacheRead": 0.00001536,
+              "cacheWrite": 0,
+              "total": 0.000028746,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9757956927768249
+        },
+        {
+          "turn": 7,
+          "tier": "minimus",
+          "target": "opencode-go/hy4-flash:high",
+          "provider": "opencode-go",
+          "model": "hy4-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 180,
+            "output": 16,
+            "cacheRead": 5120,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.000012600000000000001,
+              "output": 0.000004496000000000001,
+              "cacheRead": 0.00001536,
+              "cacheWrite": 0,
+              "total": 0.000032456,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9660377358490566
+        },
+        {
+          "turn": 8,
+          "tier": "minimus",
+          "target": "opencode-go/hy4-flash:high",
+          "provider": "opencode-go",
+          "model": "hy4-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 239,
+            "output": 16,
+            "cacheRead": 5120,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.00001673,
+              "output": 0.000004496000000000001,
+              "cacheRead": 0.00001536,
+              "cacheWrite": 0,
+              "total": 0.000036586000000000005,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.955402127262549
+        },
+        {
+          "turn": 9,
+          "tier": "minimus",
+          "target": "opencode-go/hy4-flash:high",
+          "provider": "opencode-go",
+          "model": "hy4-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 301,
+            "output": 16,
+            "cacheRead": 5120,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.00002107,
+              "output": 0.000004496000000000001,
+              "cacheRead": 0.00001536,
+              "cacheWrite": 0,
+              "total": 0.000040925999999999994,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9444751890795057
+        },
+        {
+          "turn": 10,
+          "tier": "maximus",
+          "target": "opencode-go/deepseek-v4.1-flash:max",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "max",
+          "usage": {
+            "input": 5775,
+            "output": 16,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.0008662499999999999,
+              "output": 0.0000096,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "total": 0.00087585,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0
+        },
+        {
+          "turn": 11,
+          "tier": "maximus",
+          "target": "opencode-go/deepseek-v4.1-flash:max",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "max",
+          "usage": {
+            "input": 280,
+            "output": 16,
+            "cacheRead": 5548,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.000042,
+              "output": 0.0000096,
+              "cacheRead": 0.000016644,
+              "cacheWrite": 0,
+              "total": 0.00006824399999999999,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9519560741249142
+        },
+        {
+          "turn": 12,
+          "tier": "maximus",
+          "target": "opencode-go/deepseek-v4.1-flash:max",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "max",
+          "usage": {
+            "input": 333,
+            "output": 16,
+            "cacheRead": 5548,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.000049949999999999994,
+              "output": 0.0000096,
+              "cacheRead": 0.000016644,
+              "cacheWrite": 0,
+              "total": 0.000076194,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.943376976704642
+        },
+        {
+          "turn": 13,
+          "tier": "maximus",
+          "target": "opencode-go/deepseek-v4.1-flash:max",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "max",
+          "usage": {
+            "input": 384,
+            "output": 16,
+            "cacheRead": 5548,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.0000576,
+              "output": 0.0000096,
+              "cacheRead": 0.000016644,
+              "cacheWrite": 0,
+              "total": 0.00008384399999999999,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.935266351989211
+        },
+        {
+          "turn": 14,
+          "tier": "maximus",
+          "target": "opencode-go/deepseek-v4.1-flash:max",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "max",
+          "usage": {
+            "input": 439,
+            "output": 16,
+            "cacheRead": 5548,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.00006585,
+              "output": 0.0000096,
+              "cacheRead": 0.000016644,
+              "cacheWrite": 0,
+              "total": 0.000092094,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9266744613328879
+        },
+        {
+          "turn": 15,
+          "tier": "maximus",
+          "target": "opencode-go/deepseek-v4.1-flash:max",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "max",
+          "usage": {
+            "input": 241,
+            "output": 16,
+            "cacheRead": 5800,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.00003615,
+              "output": 0.0000096,
+              "cacheRead": 0.0000174,
+              "cacheWrite": 0,
+              "total": 0.00006315,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9601059427247145
+        },
+        {
+          "turn": 16,
+          "tier": "maximus",
+          "target": "opencode-go/deepseek-v4.1-flash:max",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "max",
+          "usage": {
+            "input": 296,
+            "output": 16,
+            "cacheRead": 5800,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.000044399999999999995,
+              "output": 0.0000096,
+              "cacheRead": 0.0000174,
+              "cacheWrite": 0,
+              "total": 0.0000714,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9514435695538058
+        },
+        {
+          "turn": 17,
+          "tier": "maximus",
+          "target": "opencode-go/deepseek-v4.1-flash:max",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "max",
+          "usage": {
+            "input": 352,
+            "output": 16,
+            "cacheRead": 5800,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.000052799999999999996,
+              "output": 0.0000096,
+              "cacheRead": 0.0000174,
+              "cacheWrite": 0,
+              "total": 0.0000798,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9427828348504551
+        },
+        {
+          "turn": 18,
+          "tier": "maximus",
+          "target": "opencode-go/deepseek-v4.1-flash:max",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "max",
+          "usage": {
+            "input": 409,
+            "output": 16,
+            "cacheRead": 5800,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.00006135,
+              "output": 0.0000096,
+              "cacheRead": 0.0000174,
+              "cacheWrite": 0,
+              "total": 0.00008835,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9341278788854888
+        },
+        {
+          "turn": 19,
+          "tier": "maximus",
+          "target": "opencode-go/deepseek-v4.1-flash:max",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "max",
+          "usage": {
+            "input": 462,
+            "output": 16,
+            "cacheRead": 5800,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.00006929999999999999,
+              "output": 0.0000096,
+              "cacheRead": 0.0000174,
+              "cacheWrite": 0,
+              "total": 0.0000963,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9262216544235069
+        }
+      ],
+      "baseline": {
+        "cacheHitRateDelta": -0.07428955214555222,
+        "cacheHitRateLossPercentagePoints": 7.428955214555222,
+        "extraUncachedInputTokens": 8122,
+        "cacheReadTokenDelta": -11016,
+        "costDelta": 0.0006015720000000001
+      }
+    },
+    {
+      "id": "aggressive",
+      "label": "Aggressive switching",
+      "turns": 20,
+      "modelSwitches": 12,
+      "thinkingLevelChanges": 13,
+      "tierSequence": [
+        "maximus",
+        "medius",
+        "minimus",
+        "maximus",
+        "medius",
+        "minimus",
+        "maximus",
+        "medius",
+        "minimus",
+        "maximus",
+        "medius",
+        "minimus",
+        "maximus",
+        "medius",
+        "minimus",
+        "maximus",
+        "medius",
+        "minimus",
+        "maximus",
+        "medius"
+      ],
+      "targetSequence": [
+        "opencode-go/deepseek-v4.1-flash:max",
+        "opencode-go/deepseek-v4.1-flash:high",
+        "opencode-go/hy4-flash:high",
+        "opencode-go/deepseek-v4.1-flash:max",
+        "opencode-go/deepseek-v4.1-flash:high",
+        "opencode-go/hy4-flash:high",
+        "opencode-go/deepseek-v4.1-flash:max",
+        "opencode-go/deepseek-v4.1-flash:high",
+        "opencode-go/hy4-flash:high",
+        "opencode-go/deepseek-v4.1-flash:max",
+        "opencode-go/deepseek-v4.1-flash:high",
+        "opencode-go/hy4-flash:high",
+        "opencode-go/deepseek-v4.1-flash:max",
+        "opencode-go/deepseek-v4.1-flash:high",
+        "opencode-go/hy4-flash:high",
+        "opencode-go/deepseek-v4.1-flash:max",
+        "opencode-go/deepseek-v4.1-flash:high",
+        "opencode-go/hy4-flash:high",
+        "opencode-go/deepseek-v4.1-flash:max",
+        "opencode-go/deepseek-v4.1-flash:high"
+      ],
+      "usage": {
+        "requests": 20,
+        "promptTokens": 113288,
+        "cacheReadTokens": 92416,
+        "uncachedInputTokens": 20872,
+        "cacheWriteTokens": 0,
+        "outputTokens": 320,
+        "totalTokens": 113608,
+        "cacheHitRate": 0.8157615987571499,
+        "cost": {
+          "input": 0.0026003999999999992,
+          "output": 0.000161376,
+          "cacheRead": 0.000277248,
+          "cacheWrite": 0,
+          "total": 0.0030390239999999987
+        }
+      },
+      "cost": {
+        "input": 0.0026003999999999992,
+        "output": 0.000161376,
+        "cacheRead": 0.000277248,
+        "cacheWrite": 0,
+        "total": 0.0030390239999999987
+      },
+      "turnDetails": [
+        {
+          "turn": 0,
+          "tier": "maximus",
+          "target": "opencode-go/deepseek-v4.1-flash:max",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "max",
+          "usage": {
+            "input": 5275,
+            "output": 16,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.00079125,
+              "output": 0.0000096,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "total": 0.00080085,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0
+        },
+        {
+          "turn": 1,
+          "tier": "medius",
+          "target": "opencode-go/deepseek-v4.1-flash:high",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 5324,
+            "output": 16,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.0007986,
+              "output": 0.0000096,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "total": 0.0008082,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0
+        },
+        {
+          "turn": 2,
+          "tier": "minimus",
+          "target": "opencode-go/hy4-flash:high",
+          "provider": "opencode-go",
+          "model": "hy4-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 5039,
+            "output": 16,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.00035273000000000005,
+              "output": 0.000004496000000000001,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "total": 0.00035722600000000004,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0
+        },
+        {
+          "turn": 3,
+          "tier": "maximus",
+          "target": "opencode-go/deepseek-v4.1-flash:max",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "max",
+          "usage": {
+            "input": 300,
+            "output": 16,
+            "cacheRead": 5120,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.000044999999999999996,
+              "output": 0.0000096,
+              "cacheRead": 0.00001536,
+              "cacheWrite": 0,
+              "total": 0.00006996,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9446494464944649
+        },
+        {
+          "turn": 4,
+          "tier": "medius",
+          "target": "opencode-go/deepseek-v4.1-flash:high",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 346,
+            "output": 16,
+            "cacheRead": 5120,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.000051899999999999994,
+              "output": 0.0000096,
+              "cacheRead": 0.00001536,
+              "cacheWrite": 0,
+              "total": 0.00007685999999999999,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9366995975118917
+        },
+        {
+          "turn": 5,
+          "tier": "minimus",
+          "target": "opencode-go/hy4-flash:high",
+          "provider": "opencode-go",
+          "model": "hy4-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 328,
+            "output": 16,
+            "cacheRead": 4864,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.00002296,
+              "output": 0.000004496000000000001,
+              "cacheRead": 0.000014592,
+              "cacheWrite": 0,
+              "total": 0.000042048,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9368258859784283
+        },
+        {
+          "turn": 6,
+          "tier": "maximus",
+          "target": "opencode-go/deepseek-v4.1-flash:max",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "max",
+          "usage": {
+            "input": 182,
+            "output": 16,
+            "cacheRead": 5376,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.0000273,
+              "output": 0.0000096,
+              "cacheRead": 0.000016128,
+              "cacheWrite": 0,
+              "total": 0.000053028,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9672544080604534
+        },
+        {
+          "turn": 7,
+          "tier": "medius",
+          "target": "opencode-go/deepseek-v4.1-flash:high",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 229,
+            "output": 16,
+            "cacheRead": 5376,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.00003435,
+              "output": 0.0000096,
+              "cacheRead": 0.000016128,
+              "cacheWrite": 0,
+              "total": 0.000060077999999999996,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9591436217662801
+        },
+        {
+          "turn": 8,
+          "tier": "minimus",
+          "target": "opencode-go/hy4-flash:high",
+          "provider": "opencode-go",
+          "model": "hy4-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 237,
+            "output": 16,
+            "cacheRead": 5120,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.000016590000000000002,
+              "output": 0.000004496000000000001,
+              "cacheRead": 0.00001536,
+              "cacheWrite": 0,
+              "total": 0.000036445999999999996,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9557588202352063
+        },
+        {
+          "turn": 9,
+          "tier": "maximus",
+          "target": "opencode-go/deepseek-v4.1-flash:max",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "max",
+          "usage": {
+            "input": 340,
+            "output": 16,
+            "cacheRead": 5376,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.000051,
+              "output": 0.0000096,
+              "cacheRead": 0.000016128,
+              "cacheWrite": 0,
+              "total": 0.000076728,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.940517844646606
+        },
+        {
+          "turn": 10,
+          "tier": "medius",
+          "target": "opencode-go/deepseek-v4.1-flash:high",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 397,
+            "output": 16,
+            "cacheRead": 5376,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.00005955,
+              "output": 0.0000096,
+              "cacheRead": 0.000016128,
+              "cacheWrite": 0,
+              "total": 0.00008527799999999999,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9312315953576996
+        },
+        {
+          "turn": 11,
+          "tier": "minimus",
+          "target": "opencode-go/hy4-flash:high",
+          "provider": "opencode-go",
+          "model": "hy4-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 421,
+            "output": 16,
+            "cacheRead": 5120,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.00002947,
+              "output": 0.000004496000000000001,
+              "cacheRead": 0.00001536,
+              "cacheWrite": 0,
+              "total": 0.000049325999999999995,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9240209348493051
+        },
+        {
+          "turn": 12,
+          "tier": "maximus",
+          "target": "opencode-go/deepseek-v4.1-flash:max",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "max",
+          "usage": {
+            "input": 247,
+            "output": 16,
+            "cacheRead": 5632,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.00003705,
+              "output": 0.0000096,
+              "cacheRead": 0.000016896,
+              "cacheWrite": 0,
+              "total": 0.00006354599999999999,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9579860520496684
+        },
+        {
+          "turn": 13,
+          "tier": "medius",
+          "target": "opencode-go/deepseek-v4.1-flash:high",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 298,
+            "output": 16,
+            "cacheRead": 5632,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.000044699999999999996,
+              "output": 0.0000096,
+              "cacheRead": 0.000016896,
+              "cacheWrite": 0,
+              "total": 0.00007119599999999999,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9497470489038786
+        },
+        {
+          "turn": 14,
+          "tier": "minimus",
+          "target": "opencode-go/hy4-flash:high",
+          "provider": "opencode-go",
+          "model": "hy4-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 340,
+            "output": 16,
+            "cacheRead": 5376,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.000023800000000000003,
+              "output": 0.000004496000000000001,
+              "cacheRead": 0.000016128,
+              "cacheWrite": 0,
+              "total": 0.000044424,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.940517844646606
+        },
+        {
+          "turn": 15,
+          "tier": "maximus",
+          "target": "opencode-go/deepseek-v4.1-flash:max",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "max",
+          "usage": {
+            "input": 407,
+            "output": 16,
+            "cacheRead": 5632,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.00006104999999999999,
+              "output": 0.0000096,
+              "cacheRead": 0.000016896,
+              "cacheWrite": 0,
+              "total": 0.00008754599999999999,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9326047358834244
+        },
+        {
+          "turn": 16,
+          "tier": "medius",
+          "target": "opencode-go/deepseek-v4.1-flash:high",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 206,
+            "output": 16,
+            "cacheRead": 5888,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.0000309,
+              "output": 0.0000096,
+              "cacheRead": 0.000017664,
+              "cacheWrite": 0,
+              "total": 0.000058163999999999994,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9661962586150312
+        },
+        {
+          "turn": 17,
+          "tier": "minimus",
+          "target": "opencode-go/hy4-flash:high",
+          "provider": "opencode-go",
+          "model": "hy4-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 265,
+            "output": 16,
+            "cacheRead": 5632,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.00001855,
+              "output": 0.000004496000000000001,
+              "cacheRead": 0.000016896,
+              "cacheWrite": 0,
+              "total": 0.000039942000000000005,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9550618958792606
+        },
+        {
+          "turn": 18,
+          "tier": "maximus",
+          "target": "opencode-go/deepseek-v4.1-flash:max",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "max",
+          "usage": {
+            "input": 319,
+            "output": 16,
+            "cacheRead": 5888,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.00004785,
+              "output": 0.0000096,
+              "cacheRead": 0.000017664,
+              "cacheWrite": 0,
+              "total": 0.000075114,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9486064121153537
+        },
+        {
+          "turn": 19,
+          "tier": "medius",
+          "target": "opencode-go/deepseek-v4.1-flash:high",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "thinkingLevel": "high",
+          "usage": {
+            "input": 372,
+            "output": 16,
+            "cacheRead": 5888,
+            "cacheWrite": 0,
+            "cost": {
+              "input": 0.000055799999999999994,
+              "output": 0.0000096,
+              "cacheRead": 0.000017664,
+              "cacheWrite": 0,
+              "total": 0.00008306399999999999,
+              "totalFromProvider": false
+            }
+          },
+          "cacheHitRate": 0.9405750798722045
+        }
+      ],
+      "baseline": {
+        "cacheHitRateDelta": -0.11882989212469308,
+        "cacheHitRateLossPercentagePoints": 11.882989212469308,
+        "extraUncachedInputTokens": 13365,
+        "cacheReadTokenDelta": -14848,
+        "costDelta": 0.0013991819999999986
+      }
+    }
+  ]
+}
