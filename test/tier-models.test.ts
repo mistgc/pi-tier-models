@@ -1129,14 +1129,179 @@ describe("tier/automatus automatic routing", () => {
 		expect(classifierContext.state.task).toBe("Now fix the small typo in README");
 		expect(classifierContext.state.context).toContain("Design a sync engine for offline edits");
 		expect(classifierContext.state.context).toContain("A queue-based design fits.");
+		expect(classifierContext.state.currentTier).toBeUndefined();
 		// Arbiter is asked only to choose the tier; thinking levels come from /tier config.
 		expect(Object.keys(classifierContext.questions)).toEqual(["tier"]);
 		const question = classifierContext.questions.tier!;
 		expect(question.type).toBe("choice");
+		expect(question.instructions).not.toContain("sticky");
 		expect(Object.keys(question.criteria)).toEqual(["maximus", "medius", "minimus"]);
 		expect(question.criteria.maximus).toContain("openai-codex/gpt-6.3-astra");
 		expect(question.criteria.medius).toContain("opencode-go/glm-5.4");
 		expect(question.criteria.minimus).toContain("opencode-go/minimus-1");
+		for (const criterion of Object.values(question.criteria)) {
+			expect(criterion).not.toContain("current sticky tier");
+		}
+	});
+
+	it("passes the current sticky tier to the arbiter and keeps it by default on later new user turns", async () => {
+		const { medius, ctx, classify } = automatusFixture(() => classifierChoice("medius"));
+		const { tiers } = await loadExtension({ withConfig: automatusConfig });
+		const automatus = tiers.get("automatus")!;
+
+		const first = await automatus.route(
+			automatusRouteRequest({ thinkingLevel: "max", messages: [userMessage("First task")] }),
+			ctx,
+		);
+		expect(first.model).toBe(medius);
+		expect(first.thinkingLevel).toBe("low");
+		expect(first.state).toEqual({ tier: "medius" });
+		expect(classify).toHaveBeenCalledTimes(1);
+		const firstContext = classify.mock.calls[0]![1] as {
+			state: Record<string, unknown>;
+			questions: { tier: { instructions: string; criteria: Record<string, string> } };
+		};
+		expect(firstContext.state.currentTier).toBeUndefined();
+		expect(firstContext.questions.tier.instructions).not.toContain("sticky");
+		for (const criterion of Object.values(firstContext.questions.tier.criteria)) {
+			expect(criterion).not.toContain("current sticky tier");
+		}
+
+		const second = await automatus.route(
+			automatusRouteRequest({
+				state: first.state,
+				thinkingLevel: "high",
+				messages: [userMessage("Follow-up task")],
+			}),
+			ctx,
+		);
+		expect(second.model).toBe(medius);
+		expect(second.thinkingLevel).toBe("low");
+		expect(second.state).toBeUndefined();
+		expect(classify).toHaveBeenCalledTimes(2);
+		const secondContext = classify.mock.calls[1]![1] as {
+			state: Record<string, unknown>;
+			questions: Record<string, { instructions: string; criteria: Record<string, string> }>;
+		};
+		expect(secondContext.state.currentTier).toBe("Tier Medius");
+		expect(secondContext.state.task).toBe("Follow-up task");
+		expect(Object.keys(secondContext.questions)).toEqual(["tier"]);
+		const question = secondContext.questions.tier!;
+		expect(question.instructions).toContain("Tier Medius");
+		expect(question.instructions).toContain("Keep the current sticky tier by default");
+		expect(question.instructions).toContain("only when");
+		expect(question.instructions).toContain("ambiguous or you are uncertain");
+		expect(question.criteria.medius).toContain("opencode-go/glm-5.4");
+		expect(question.criteria.medius).toContain("current sticky tier");
+		expect(question.criteria.medius).toContain("Tier Medius");
+		expect(question.criteria.maximus).not.toContain("current sticky tier");
+		expect(question.criteria.minimus).not.toContain("current sticky tier");
+	});
+
+	it("updates the sticky tier when the arbiter explicitly switches tiers for a new user task", async () => {
+		const { maximus, minimus, ctx, classify } = automatusFixture();
+		const replies = ["maximus", "minimus", "minimus"];
+		(classify as unknown as { mockImplementation(fn: () => Promise<unknown>): void }).mockImplementation(async () =>
+			classifierChoice(replies.shift()!),
+		);
+		const { tiers } = await loadExtension({ withConfig: automatusConfig });
+		const automatus = tiers.get("automatus")!;
+
+		const first = await automatus.route(automatusRouteRequest({ messages: [userMessage("Simple task")] }), ctx);
+		expect(first.model).toBe(maximus);
+		expect(first.state).toEqual({ tier: "maximus" });
+
+		const switched = await automatus.route(
+			automatusRouteRequest({ state: first.state, messages: [userMessage("Hard architecture task")] }),
+			ctx,
+		);
+		expect(switched.model).toBe(minimus);
+		expect(switched.thinkingLevel).toBe("minimal");
+		expect(switched.state).toEqual({ tier: "minimus" });
+		const secondContext = classify.mock.calls[1]![1] as {
+			state: Record<string, unknown>;
+			questions: { tier: { instructions: string; criteria: Record<string, string> } };
+		};
+		expect(secondContext.state.currentTier).toBe("Tier Maximus");
+		expect(secondContext.questions.tier.instructions).toContain("Tier Maximus");
+		expect(secondContext.questions.tier.criteria.maximus).toContain("current sticky tier");
+
+		const kept = await automatus.route(
+			automatusRouteRequest({ state: switched.state, messages: [userMessage("Another simple task")] }),
+			ctx,
+		);
+		expect(kept.model).toBe(minimus);
+		expect(kept.thinkingLevel).toBe("minimal");
+		expect(kept.state).toBeUndefined();
+		const thirdContext = classify.mock.calls[2]![1] as {
+			state: Record<string, unknown>;
+			questions: { tier: { criteria: Record<string, string> } };
+		};
+		expect(thirdContext.state.currentTier).toBe("Tier Minimus");
+		expect(thirdContext.questions.tier.criteria.minimus).toContain("current sticky tier");
+		expect(classify).toHaveBeenCalledTimes(3);
+	});
+
+	it("keeps a valid sticky tier when later arbiter calls error, return unexpected answers, or are unavailable, while preserving first-turn and abort failures", async () => {
+		const { medius, ctx, registry, classify } = automatusFixture();
+		let response: Record<string, unknown> = {
+			...classifierChoice("medius"),
+			answers: {},
+			stopReason: "error",
+			errorMessage: "classifier unavailable",
+		};
+		(classify as unknown as { mockImplementation(fn: () => Promise<unknown>): void }).mockImplementation(async () => response);
+		const { tiers } = await loadExtension({ withConfig: automatusConfig });
+		const automatus = tiers.get("automatus")!;
+
+		await expect(async () => automatus.route(automatusRouteRequest({ thinkingLevel: "max" }), ctx)).rejects.toThrow(
+			/tier\/automatus could not choose a tier via tier\/arbiter: classifier unavailable/,
+		);
+		expect(classify).toHaveBeenCalledTimes(1);
+
+		const fallback = await automatus.route(
+			automatusRouteRequest({ state: { tier: "medius" }, thinkingLevel: "max" }),
+			ctx,
+		);
+		expect(fallback.model).toBe(medius);
+		expect(fallback.thinkingLevel).toBe("low");
+		expect(fallback.state).toBeUndefined();
+		expect(classify).toHaveBeenCalledTimes(2);
+
+		response = {
+			...classifierChoice("medius"),
+			answers: { tier: { type: "choice", choice: "ultra", probabilities: { ultra: 1 }, confidence: 1 } },
+		};
+		const unexpected = await automatus.route(
+			automatusRouteRequest({ state: { tier: "medius" }, thinkingLevel: "off" }),
+			ctx,
+		);
+		expect(unexpected.model).toBe(medius);
+		expect(unexpected.thinkingLevel).toBe("low");
+		expect(unexpected.state).toBeUndefined();
+		expect(classify).toHaveBeenCalledTimes(3);
+
+		response = { ...classifierChoice("medius"), answers: {}, stopReason: "aborted" };
+		const controller = new AbortController();
+		controller.abort();
+		await expect(async () =>
+			automatus.route(automatusRouteRequest({ state: { tier: "medius" }, signal: controller.signal }), ctx),
+		).rejects.toThrow(/tier\/automatus classification via tier\/arbiter was aborted/);
+		expect(classify).toHaveBeenCalledTimes(4);
+
+		writeTierConfig({
+			maximus: automatusConfig.maximus,
+			medius: automatusConfig.medius,
+			minimus: automatusConfig.minimus,
+		});
+		const unavailable = await automatus.route(
+			automatusRouteRequest({ state: { tier: "medius" }, thinkingLevel: "minimal" }),
+			ctx,
+		);
+		expect(unavailable.model).toBe(medius);
+		expect(unavailable.thinkingLevel).toBe("low");
+		expect(unavailable.state).toBeUndefined();
+		expect(classify).toHaveBeenCalledTimes(4);
 	});
 
 	it("uses each tier's own configured target model and thinking level when selected by the arbiter", async () => {
@@ -1513,18 +1678,175 @@ describe("tier/automatus automatic routing", () => {
 		expect(refreshedUser.model).toBe(modelA);
 		expect(refreshedUser.thinkingLevel).toBe("high");
 		expect(classify).toHaveBeenCalledTimes(2);
+		const refreshedUserContext = classify.mock.calls[1]![1] as {
+			state: Record<string, unknown>;
+			questions: { tier: { criteria: Record<string, string> } };
+		};
+		expect(refreshedUserContext.state.currentTier).toBe("Tier Maximus");
+		expect(refreshedUserContext.questions.tier.criteria.maximus).toContain("p1/model-a");
+		expect(refreshedUserContext.questions.tier.criteria.maximus).toContain("current sticky tier");
 
 		await command.handler("maximus p1/model-b:low", ctx);
 		const mapped = await automatus.route(automatusRouteRequest({ state: { tier: "maximus" }, thinkingLevel: "max" }), ctx);
 		expect(mapped.model).toBe(modelB);
 		expect(mapped.thinkingLevel).toBe("low");
 		expect(classify).toHaveBeenCalledTimes(3);
+		const mappedContext = classify.mock.calls[2]![1] as {
+			questions: { tier: { criteria: Record<string, string> } };
+		};
+		expect(mappedContext.questions.tier.criteria.maximus).toContain("p1/model-b");
+		expect(mappedContext.questions.tier.criteria.maximus).not.toContain("p1/model-a");
 
 		await command.handler("maximus p1/model-a:high", ctx);
 		const back = await automatus.route(automatusRouteRequest({ state: { tier: "maximus" }, thinkingLevel: "low" }), ctx);
 		expect(back.model).toBe(modelA);
 		expect(back.thinkingLevel).toBe("high");
 		expect(classify).toHaveBeenCalledTimes(4);
+		const backContext = classify.mock.calls[3]![1] as {
+			questions: { tier: { criteria: Record<string, string> } };
+		};
+		expect(backContext.questions.tier.criteria.maximus).toContain("p1/model-a");
+	});
+
+	it("rehandles a missing or invalid sticky tier from currently usable candidates without reusing stale targets", async () => {
+		const medius = makeModel("opencode-go", "glm-5.4");
+		const minimus = makeModel("opencode-go", "minimus-1");
+		const arbiter = makeClassifier("opencode-go", "jev-1.14");
+		const registry = createRegistry([medius, minimus, arbiter], undefined, () => classifierChoice("medius"));
+		const ctx = createContext(registry, createUi().ui, false);
+		const classify = registry.classify as unknown as ReturnType<typeof vi.fn>;
+		const { tiers } = await loadExtension({
+			withConfig: {
+				maximus: { provider: "p1", model: "gone", thinkingLevel: "high" },
+				medius: { provider: "opencode-go", model: "glm-5.4", thinkingLevel: "low" },
+				minimus: { provider: "opencode-go", model: "minimus-1", thinkingLevel: "minimal" },
+				arbiter: { provider: "opencode-go", model: "jev-1.14" },
+			},
+		});
+		const automatus = tiers.get("automatus")!;
+
+		const outcome = await automatus.route(
+			automatusRouteRequest({ state: { tier: "maximus" }, thinkingLevel: "max" }),
+			ctx,
+		);
+		expect(outcome.model).toBe(medius);
+		expect(outcome.thinkingLevel).toBe("low");
+		expect(outcome.state).toEqual({ tier: "medius" });
+		expect(classify).toHaveBeenCalledTimes(1);
+		const context = classify.mock.calls[0]![1] as {
+			state: Record<string, unknown>;
+			questions: { tier: { instructions: string; criteria: Record<string, string> } };
+		};
+		expect(Object.keys(context.questions.tier.criteria)).toEqual(["medius", "minimus"]);
+		expect(context.state.currentTier).toBeUndefined();
+		expect(context.questions.tier.instructions).not.toContain("sticky");
+		expect(context.questions.tier.criteria.maximus).toBeUndefined();
+	});
+
+	it("updates stale sticky state when only one fallback tier remains usable", async () => {
+		const medius = makeModel("opencode-go", "glm-5.4");
+		const registry = createRegistry([medius]);
+		const ctx = createContext(registry, createUi().ui, false);
+		const { tiers } = await loadExtension({
+			withConfig: {
+				maximus: { provider: "p1", model: "gone" },
+				medius: { provider: "opencode-go", model: "glm-5.4", thinkingLevel: "low" },
+			},
+		});
+
+		const outcome = await tiers.get("automatus")!.route(
+			automatusRouteRequest({ state: { tier: "maximus" }, thinkingLevel: "max" }),
+			ctx,
+		);
+		expect(outcome.model).toBe(medius);
+		expect(outcome.thinkingLevel).toBe("low");
+		expect(outcome.state).toEqual({ tier: "medius" });
+		expect((registry.classify as unknown as ReturnType<typeof vi.fn>)).not.toHaveBeenCalled();
+	});
+
+	it("revalidates a sticky tier's configured thinking level against the target model", async () => {
+		const limited = makeModel("openai-codex", "limited-levels", {
+			thinkingLevelMap: { minimal: null, low: null, medium: null, xhigh: null, max: null },
+		});
+		const minimus = makeModel("opencode-go", "minimus-1");
+		const arbiter = makeClassifier("opencode-go", "jev-1.14");
+		const registry = createRegistry([limited, minimus, arbiter], undefined, () => classifierChoice("maximus"));
+		const ctx = createContext(registry, createUi().ui, false);
+		const classify = registry.classify as unknown as ReturnType<typeof vi.fn>;
+		const { tiers } = await loadExtension({
+			withConfig: {
+				maximus: { provider: "openai-codex", model: "limited-levels", thinkingLevel: "low" },
+				minimus: { provider: "opencode-go", model: "minimus-1", thinkingLevel: "minimal" },
+				arbiter: { provider: "opencode-go", model: "jev-1.14" },
+			},
+		});
+
+		const outcome = await tiers.get("automatus")!.route(
+			automatusRouteRequest({ state: { tier: "maximus" }, thinkingLevel: "max" }),
+			ctx,
+		);
+		expect(getSupportedThinkingLevels(limited as unknown as Model<Api>)).toEqual(["off", "high"]);
+		expect(outcome.model).toBe(limited);
+		expect(outcome.thinkingLevel).toBe("high");
+		expect(outcome.state).toBeUndefined();
+		expect(classify).toHaveBeenCalledTimes(1);
+		const context = classify.mock.calls[0]![1] as {
+			state: Record<string, unknown>;
+			questions: { tier: { criteria: Record<string, string> } };
+		};
+		expect(context.state.currentTier).toBe("Tier Maximus");
+		expect(context.questions.tier.criteria.maximus).toContain("current sticky tier");
+	});
+
+	it("keeps sticky state scoped to the router state across session refresh events and starts fresh without state", async () => {
+		const { maximus, minimus, ctx, classify } = automatusFixture();
+		let selectedTier = "maximus";
+		(classify as unknown as { mockImplementation(fn: () => Promise<unknown>): void }).mockImplementation(async () =>
+			classifierChoice(selectedTier),
+		);
+		const { tiers, emit } = await loadExtension({ withConfig: automatusConfig });
+		const automatus = tiers.get("automatus")!;
+
+		const first = await automatus.route(automatusRouteRequest({ messages: [userMessage("Session one task")] }), ctx);
+		expect(first.model).toBe(maximus);
+		expect(first.state).toEqual({ tier: "maximus" });
+		expect(classify).toHaveBeenCalledTimes(1);
+
+		for (const reason of ["resume", "reload", "fork", "startup"]) {
+			await emit("session_start", { type: "session_start", reason }, ctx);
+		}
+		const sameSession = await automatus.route(
+			automatusRouteRequest({ state: first.state, messages: [userMessage("Still session one")] }),
+			ctx,
+		);
+		expect(sameSession.model).toBe(maximus);
+		expect(sameSession.state).toBeUndefined();
+		expect(classify).toHaveBeenCalledTimes(2);
+		const sameSessionContext = classify.mock.calls[1]![1] as {
+			state: Record<string, unknown>;
+			questions: { tier: { instructions: string; criteria: Record<string, string> } };
+		};
+		expect(sameSessionContext.state.currentTier).toBe("Tier Maximus");
+		expect(sameSessionContext.questions.tier.criteria.maximus).toContain("current sticky tier");
+
+		selectedTier = "minimus";
+		await emit("session_start", { type: "session_start", reason: "new" }, ctx);
+		const freshSession = await automatus.route(
+			automatusRouteRequest({ messages: [userMessage("Session two task")] }),
+			ctx,
+		);
+		expect(freshSession.model).toBe(minimus);
+		expect(freshSession.state).toEqual({ tier: "minimus" });
+		expect(classify).toHaveBeenCalledTimes(3);
+		const freshContext = classify.mock.calls[2]![1] as {
+			state: Record<string, unknown>;
+			questions: { tier: { instructions: string; criteria: Record<string, string> } };
+		};
+		expect(freshContext.state.currentTier).toBeUndefined();
+		expect(freshContext.questions.tier.instructions).not.toContain("sticky");
+		for (const criterion of Object.values(freshContext.questions.tier.criteria)) {
+			expect(criterion).not.toContain("current sticky tier");
+		}
 	});
 
 	it("ignores session and RPC thinking-level requests and never forwards them through Automatus", async () => {

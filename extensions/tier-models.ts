@@ -5,9 +5,10 @@
  * ~/.pi/agent/tier-models.json; no defaults ship and an empty config is
  * written on first load. Edit mappings with `/tier`. tier/automatus asks
  * tier/arbiter which configured chat tier should handle each new user task,
- * then routes to that tier's physical model with its configured (validated)
- * thinking level; Automatus's own thinking level is not selectable from the
- * session.
+ * keeping the current sticky tier by default and switching only when clearly
+ * needed, then routes to that tier's physical model with its configured
+ * (validated) thinking level; Automatus's own thinking level is not
+ * selectable from the session.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -172,10 +173,11 @@ function automatusThinkingLevel(candidate: AutomatusCandidate): Level {
 	return supported[0]!;
 }
 
-function automatusCriteria(candidates: readonly AutomatusCandidate[]): Record<string, string> {
+function automatusCriteria(candidates: readonly AutomatusCandidate[], stickyTier?: ChatTier): Record<string, string> {
 	const criteria: Record<string, string> = {};
 	for (const { tier, model } of candidates) {
-		criteria[tier] = `${AUTOMATUS_TIER_DESCRIPTIONS[tier]} (${model.provider}/${model.id})`;
+		const current = tier === stickyTier ? ` — current sticky tier (${tierLabel(tier)})` : "";
+		criteria[tier] = `${AUTOMATUS_TIER_DESCRIPTIONS[tier]} (${model.provider}/${model.id})${current}`;
 	}
 	return criteria;
 }
@@ -235,8 +237,16 @@ async function routeAutomatus(request: ModelRouteRequest<AutomatusState>, ctx: E
 		thinkingLevel: automatusThinkingLevel(candidate),
 		...(state ? { state } : {}),
 	});
+	const previousStateTier = request.state && isChatTier(request.state.tier) ? request.state.tier : undefined;
+	// Sticky state is only valid while its tier still resolves to a usable
+	// candidate; config changes are always reread so its target and level stay current.
+	const stickyCandidate = previousStateTier ? byTier.get(previousStateTier) : undefined;
 	// A single usable tier needs no decision, so Automatus works without an arbiter.
-	if (candidates.length === 1) return routeCandidate(candidates[0]!);
+	if (candidates.length === 1) {
+		const only = candidates[0]!;
+		const state = previousStateTier !== undefined && previousStateTier !== only.tier ? { tier: only.tier } : undefined;
+		return routeCandidate(only, state);
+	}
 
 	const candidateForModel = (model: Model<Api> | undefined): AutomatusCandidate | undefined =>
 		model
@@ -252,19 +262,21 @@ async function routeAutomatus(request: ModelRouteRequest<AutomatusState>, ctx: E
 		if (failed) return routeCandidate(failed);
 	}
 
-	const previousStateTier = request.state && isChatTier(request.state.tier) ? request.state.tier : undefined;
-	const stateCandidate = previousStateTier ? byTier.get(previousStateTier) : undefined;
 	if (request.reason !== "user") {
 		// Keep tool follow-ups and retries on the tier chosen for this turn.
-		if (stateCandidate) return routeCandidate(stateCandidate);
+		if (stickyCandidate) return routeCandidate(stickyCandidate);
 		const previous = candidateForModel(request.previous?.model);
 		if (previous) return routeCandidate(previous);
 	}
 
-	const criteria = automatusCriteria(candidates);
+	const criteria = automatusCriteria(candidates, stickyCandidate?.tier);
 	const { task, context: earlierContext } = automatusClassifierState(request.messages);
 	const state: JsonObject = { task };
 	if (earlierContext) state.context = earlierContext;
+	if (stickyCandidate) state.currentTier = tierLabel(stickyCandidate.tier);
+	const stickyInstructions = stickyCandidate
+		? ` The current sticky tier is ${tierLabel(stickyCandidate.tier)} (${stickyCandidate.tier}). Keep the current sticky tier by default; switch to another tier only when this new user task clearly requires an upgrade or downgrade. If the new task is ambiguous or you are uncertain, keep ${tierLabel(stickyCandidate.tier)} (${stickyCandidate.tier}).`
+		: "";
 	const result = await classifyViaRegistry(
 		ctx.modelRegistry,
 		arbiterModel(),
@@ -273,8 +285,7 @@ async function routeAutomatus(request: ModelRouteRequest<AutomatusState>, ctx: E
 			questions: {
 				tier: {
 					type: "choice",
-					instructions:
-						"Which model tier should handle the current user task in `task`? Use the earlier conversation in `context` when the task refers to it. Choose the least expensive tier that can do the work well; choose a more capable tier for complex reasoning, large or cross-cutting changes, hard debugging, or high-risk work.",
+					instructions: `Which model tier should handle the current user task in \`task\`? Use the earlier conversation in \`context\` when the task refers to it. Choose the least expensive tier that can do the work well; choose a more capable tier for complex reasoning, large or cross-cutting changes, hard debugging, or high-risk work.${stickyInstructions}`,
 					criteria,
 				},
 			},
@@ -285,11 +296,13 @@ async function routeAutomatus(request: ModelRouteRequest<AutomatusState>, ctx: E
 		if (result.stopReason === "aborted" || request.signal?.aborted) {
 			throw new Error("tier/automatus classification via tier/arbiter was aborted.");
 		}
+		if (stickyCandidate) return routeCandidate(stickyCandidate);
 		throw new Error(`tier/automatus could not choose a tier via tier/arbiter: ${result.errorMessage ?? "classification failed"}`);
 	}
 	const answer = result.answers.tier;
 	const chosen = answer?.type === "choice" && isChatTier(answer.choice) ? byTier.get(answer.choice) : undefined;
 	if (!chosen) {
+		if (stickyCandidate) return routeCandidate(stickyCandidate);
 		const got = answer?.type === "choice" ? ` "${answer.choice}"` : "";
 		throw new Error(`tier/automatus received an unexpected tier${got} from tier/arbiter.`);
 	}
@@ -556,7 +569,7 @@ async function editTier(pi: ExtensionAPI, ctx: ExtensionCommandContext, config: 
 			if (!tier) return;
 			if (tier === AUTOMATUS) {
 				ctx.ui.notify(
-					"Tier Automatus is automatic: Tier Arbiter chooses among configured maximus, medius, and minimus tiers, and the selected tier's configured thinking level is used. No configuration is needed.",
+					"Tier Automatus is automatic: Tier Arbiter chooses among configured maximus, medius, and minimus tiers (keeping the current sticky tier by default and switching only when clearly needed), and the selected tier's configured thinking level is used. No configuration is needed.",
 					"info",
 				);
 				continue;
@@ -631,7 +644,7 @@ export default function (pi: ExtensionAPI) {
 			}
 			if (tierArg === AUTOMATUS) {
 				return ctx.ui.notify(
-					`${tierLabel(AUTOMATUS)} is automatic: ${tierLabel(ARBITER)} chooses among configured maximus, medius, and minimus tiers, and the selected tier's configured thinking level is used. No configuration is needed.`,
+					`${tierLabel(AUTOMATUS)} is automatic: ${tierLabel(ARBITER)} chooses among configured maximus, medius, and minimus tiers (keeping the current sticky tier by default and switching only when clearly needed), and the selected tier's configured thinking level is used. No configuration is needed.`,
 					"info",
 				);
 			}

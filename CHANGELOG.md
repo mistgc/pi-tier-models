@@ -2,6 +2,20 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-12-20
+
+### Changed
+
+- Added sticky tier routing to `tier/automatus`. The current tier is stored in virtual-model router state per session (branch-scoped and reset on new sessions); tool continuations and retries stay on the current turn target without re-deciding. On later new user turns `tier/arbiter` still makes at most one call, receives the current sticky tier by readable name plus instructions to keep it by default and switch only when the new task clearly requires an upgrade or downgrade, and an ambiguous task keeps the current tier. A switch updates the sticky tier.
+- Preserved safe failure handling: if the arbiter errors, is unavailable, or returns an invalid choice on a later turn while the current sticky tier is still valid, Automatus keeps the current tier instead of failing. First decisions (with no valid sticky tier) keep existing clear errors, and request aborts still fail clearly.
+- Kept `/tier` configuration authoritative without stale targets: the sticky tier stores only tier identity and every request rereads the current config, so saves/resets/refreshes immediately apply a still-valid sticky tier's new physical model and validated thinking level without losing the sticky tier itself. Missing, invalid, or unusable sticky tier configurations safely fall back or rehandle the decision; single-tier fallback updates a stale sticky tier. `tier/automatus` remains non-selectable for thinking (`thinkingLevels: []`) and ignores session/RPC thinking levels; regular max/med/min tier behavior is unchanged.
+
+### Added
+
+- Documented prompt-cache costs of switching physical models, providers, or thinking configurations, and the sticky default behavior reduction tradeoff.
+- Added README guidance for using `tier/automatus` with native Pi `pi-subagents`: independent short tasks fit automatic tier selection, parallel subagents decide independently, and notes cover extension/arbiter requirements, non-selectable Automatus thinking, bounded arbiter context, concrete tier models for fork/history-heavy tasks, external adapter limitations, and one arbiter request per new user turn.
+- Added regression tests for sticky default retention and arbiter context, explicit tier switches, sticky fallback on arbiter failures/unavailability, invalid sticky rehandling, single-tier stale state update, sticky configured thinking revalidation, `/tier` refresh behavior, session lifecycle/state isolation, continuation/retry behavior, and unchanged regular tiers.
+
 ## [0.7.1] - 2026-12-20
 
 ### Changed
